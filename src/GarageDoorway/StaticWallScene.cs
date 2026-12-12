@@ -1,0 +1,278 @@
+// Copyright (C) 2026 susy_baka
+// Licensed under GNU GPL version 3 with the Unity Runtime Linking Exception. See LICENSE.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using UnityEngine;
+
+namespace GarageDoorway
+{
+    // The Unity 5 player cannot read vertices from its stock static batches. Read the
+    // serialized Mesh records for the two walls once, while loading the doorway.
+    internal sealed class StaticWallScene : IDisposable
+    {
+        private const int MeshClassId = 43;
+        private const string MeshTypeHash = "74-87-68-4E-77-CB-D1-97-AA-F3-89-86-4D-A1-D8-C7";
+        private const int ObjectRecordSize = 24;
+        private const int SubmeshRecordSize = 44;
+        internal const int FingerprintSize = 32;
+
+        private readonly BinaryReader reader;
+        private readonly List<MeshRecord> meshes = new List<MeshRecord>();
+
+        internal StaticWallScene(string scenePath)
+        {
+            reader = new BinaryReader(File.OpenRead(scenePath));
+            try
+            {
+                ReadObjectTable();
+            }
+            catch
+            {
+                reader.Close();
+                throw;
+            }
+        }
+
+        private void ReadObjectTable()
+        {
+            uint metadataSize = ReadBigEndian();
+            uint fileSize = ReadBigEndian();
+            uint version = ReadBigEndian();
+            uint dataOffset = ReadBigEndian();
+            if (version != 14 || reader.ReadByte() != 0 || !BitConverter.IsLittleEndian ||
+                fileSize != reader.BaseStream.Length || dataOffset < 20 || dataOffset > fileSize ||
+                metadataSize > dataOffset - 20)
+                throw new IOException("Unsupported serialized scene header for wall verification.");
+
+            reader.BaseStream.Position = 20;
+            int engineVersionLength = 0;
+            while (reader.ReadByte() != 0)
+                if (++engineVersionLength > 64)
+                    throw new IOException("Invalid engine version in the serialized scene.");
+            reader.ReadInt32(); // Target platform.
+            if (reader.ReadBoolean())
+                throw new IOException("Unexpected embedded type tree in the serialized scene.");
+
+            int types = reader.ReadInt32();
+            if (types <= 0 || types > (dataOffset - reader.BaseStream.Position) / 20)
+                throw new IOException("Invalid serialized scene type table.");
+            bool knownMeshLayout = false;
+            for (int i = 0; i < types; i++)
+            {
+                int type = reader.ReadInt32();
+                if (type < 0)
+                    ReadBytes(16); // Script type ID.
+                byte[] layout = ReadBytes(16);
+                if (type == MeshClassId)
+                    knownMeshLayout = BitConverter.ToString(layout) == MeshTypeHash;
+            }
+            if (!knownMeshLayout)
+                throw new IOException("Unrecognized Unity Mesh record layout for wall verification.");
+
+            int objects = reader.ReadInt32();
+            long tableStart = Align4(reader.BaseStream.Position);
+            if (objects <= 0 || objects > (dataOffset - tableStart) / ObjectRecordSize)
+                throw new IOException("Invalid serialized scene object table.");
+
+            reader.BaseStream.Position = tableStart;
+            byte[] table = ReadBytes(objects * ObjectRecordSize);
+            for (int row = 0; row < table.Length; row += ObjectRecordSize)
+            {
+                if (BitConverter.ToUInt16(table, row + 20) != MeshClassId)
+                    continue;
+                long offset = (long)dataOffset + BitConverter.ToUInt32(table, row + 8);
+                long end = offset + BitConverter.ToUInt32(table, row + 12);
+                if (end > fileSize)
+                    throw new IOException("Invalid Mesh record in the serialized scene.");
+                meshes.Add(new MeshRecord { Offset = offset, End = end });
+            }
+        }
+
+        internal int Verify(Mesh liveMesh, Bounds liveBounds, byte[] expected, string path)
+        {
+            string meshName = liveMesh.name;
+            int nameLength = Encoding.UTF8.GetByteCount(meshName);
+            int submeshCount = liveMesh.subMeshCount;
+            int vertexCount = liveMesh.vertexCount;
+            byte[] actual = null;
+            int matchedIndex = -1;
+
+            foreach (MeshRecord mesh in meshes)
+            {
+                reader.BaseStream.Position = mesh.Offset;
+                if (reader.ReadInt32() != nameLength || reader.BaseStream.Position + nameLength > mesh.End ||
+                    Encoding.UTF8.GetString(ReadBytes(nameLength)) != meshName)
+                    continue;
+
+                reader.BaseStream.Position = Align4(reader.BaseStream.Position);
+                int count = reader.ReadInt32();
+                if (count != submeshCount || count <= 0 ||
+                    count > (mesh.End - reader.BaseStream.Position) / SubmeshRecordSize)
+                    continue;
+
+                Submesh selected = new Submesh();
+                int selectedIndex = -1;
+                for (int i = 0; i < count; i++)
+                {
+                    Submesh subset = new Submesh
+                    {
+                        IndexOffset = reader.ReadInt32(),
+                        IndexCount = reader.ReadInt32(),
+                        Topology = reader.ReadInt32(),
+                        FirstVertex = reader.ReadInt32(),
+                        VertexCount = reader.ReadInt32()
+                    };
+                    Vector3 center = ReadVector();
+                    Vector3 extents = ReadVector();
+                    // This batch stores world-space vertices. The live renderer reports
+                    // the bounds of its own subset, which must identify it uniquely.
+                    if (!((center - liveBounds.center).sqrMagnitude <= 0.000001f &&
+                        (extents - liveBounds.extents).sqrMagnitude <= 0.000001f))
+                        continue;
+                    if (selectedIndex >= 0 || matchedIndex >= 0)
+                        throw new IOException("Ambiguous static wall bounds on " + path);
+                    selected = subset;
+                    selectedIndex = i;
+                }
+
+                if (selectedIndex >= 0)
+                {
+                    actual = ReadFingerprint(mesh.End, selected, vertexCount);
+                    matchedIndex = selectedIndex;
+                }
+            }
+
+            if (actual == null)
+                throw new IOException("Could not identify the stock static wall subset on " + path);
+            if (!actual.SequenceEqual(expected))
+                throw new IOException("Stock wall geometry changed on " + path);
+            return matchedIndex;
+        }
+
+        private byte[] ReadFingerprint(long meshEnd, Submesh subset, int liveVertexCount)
+        {
+            // Static walls have no blend shapes, bind poses or bone names.
+            for (int i = 0; i < 6; i++)
+                if (reader.ReadInt32() != 0)
+                    throw new IOException("Unexpected skin or blend shapes in the stock wall mesh.");
+            reader.ReadUInt32(); // Root bone hash.
+            if (reader.ReadByte() != 0)
+                throw new IOException("Unexpected compression in the stock wall mesh.");
+            ReadBytes(3); // Readability and vertex/index retention flags.
+
+            int indexSize = reader.ReadInt32();
+            long indexStart = reader.BaseStream.Position;
+            if (subset.Topology != 0 || subset.IndexCount < 3 || subset.IndexCount % 3 != 0 ||
+                subset.IndexOffset < 0 || subset.IndexOffset % 2 != 0 || indexSize < subset.IndexOffset ||
+                subset.IndexCount > (indexSize - subset.IndexOffset) / 2 || indexStart + indexSize > meshEnd)
+                throw new IOException("Unexpected triangle indices in the stock wall mesh.");
+
+            reader.BaseStream.Position = Align4(indexStart + indexSize);
+            if (reader.ReadInt32() != 0) // The legacy skin array.
+                throw new IOException("Unexpected skin weights in the stock wall mesh.");
+
+            byte[] mask = ReadBytes(4);
+            int vertexCount = reader.ReadInt32();
+            int channelCount = reader.ReadInt32();
+            if (vertexCount != liveVertexCount || vertexCount <= 0 || vertexCount > 65535 ||
+                channelCount <= 0 || channelCount > 16 || subset.FirstVertex < 0 ||
+                subset.VertexCount <= 0 || subset.VertexCount > vertexCount - subset.FirstVertex)
+                throw new IOException("Unexpected vertex counts in the stock wall mesh.");
+            byte[] channels = ReadBytes(channelCount * 4);
+            for (int i = 0; i < channels.Length; i += 4)
+                if (channels[i] != 0 && channels[i + 3] != 0)
+                    throw new IOException("Unexpected vertex streams in the stock wall mesh.");
+
+            int vertexSize = reader.ReadInt32();
+            long vertexStart = reader.BaseStream.Position;
+            int stride = vertexSize / vertexCount;
+            if (stride <= 0 || vertexSize % vertexCount != 0 || vertexStart + vertexSize > meshEnd)
+                throw new IOException("Unexpected vertex data in the stock wall mesh.");
+
+            reader.BaseStream.Position = vertexStart + (long)subset.FirstVertex * stride;
+            byte[] vertices = ReadBytes(subset.VertexCount * stride);
+            reader.BaseStream.Position = indexStart + subset.IndexOffset;
+            string[] corners = new string[subset.VertexCount];
+            string[] triangles = new string[subset.IndexCount / 3];
+            for (int i = 0; i < triangles.Length; i++)
+            {
+                string a = ReadCorner(vertices, corners, subset.FirstVertex, stride);
+                string b = ReadCorner(vertices, corners, subset.FirstVertex, stride);
+                string c = ReadCorner(vertices, corners, subset.FirstVertex, stride);
+                string face = a + b + c;
+                string rotated = b + c + a;
+                if (StringComparer.Ordinal.Compare(rotated, face) < 0)
+                    face = rotated;
+                rotated = c + a + b;
+                triangles[i] = StringComparer.Ordinal.Compare(rotated, face) < 0 ? rotated : face;
+            }
+            Array.Sort(triangles, StringComparer.Ordinal);
+
+            byte[] layout = new byte[mask.Length + channels.Length];
+            mask.CopyTo(layout, 0);
+            channels.CopyTo(layout, mask.Length);
+            string surface = Convert.ToBase64String(layout) + string.Concat(triangles);
+            using (SHA256 hash = SHA256.Create())
+                return hash.ComputeHash(Encoding.ASCII.GetBytes(surface));
+        }
+
+        private string ReadCorner(byte[] vertices, string[] corners, int firstVertex, int stride)
+        {
+            int index = reader.ReadUInt16() - firstVertex;
+            if (index < 0 || index >= corners.Length)
+                throw new IOException("Stock wall triangle points outside its vertex range.");
+            if (corners[index] == null)
+                corners[index] = Convert.ToBase64String(vertices, index * stride, stride);
+            return corners[index];
+        }
+
+        private byte[] ReadBytes(int count)
+        {
+            byte[] result = reader.ReadBytes(count);
+            if (result.Length != count)
+                throw new EndOfStreamException("Incomplete serialized scene during wall verification.");
+            return result;
+        }
+
+        private uint ReadBigEndian()
+        {
+            byte[] bytes = ReadBytes(4);
+            return (uint)bytes[0] << 24 | (uint)bytes[1] << 16 | (uint)bytes[2] << 8 | bytes[3];
+        }
+
+        private Vector3 ReadVector()
+        {
+            return new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        }
+
+        private static long Align4(long offset)
+        {
+            return (offset + 3) & ~3L;
+        }
+
+        public void Dispose()
+        {
+            reader.Close();
+        }
+
+        private struct MeshRecord
+        {
+            internal long Offset;
+            internal long End;
+        }
+
+        private struct Submesh
+        {
+            internal int IndexOffset;
+            internal int IndexCount;
+            internal int Topology;
+            internal int FirstVertex;
+            internal int VertexCount;
+        }
+    }
+}

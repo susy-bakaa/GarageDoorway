@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>4</LangVersion>
+    <AssemblyName>GarageDoorway</AssemblyName>
+    <RootNamespace>GarageDoorway</RootNamespace>
+    <Version>1.4.0</Version>
+    <Authors>susy_baka</Authors>
+    <Company>$(Authors)</Company>
+
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <MwcGameDir Condition="'$(MwcGameDir)' == ''">$(MWC_GAME_DIR)</MwcGameDir>
+    <MscGameDir Condition="'$(MscGameDir)' == ''">$(MSC_GAME_DIR)</MscGameDir>
+    <GameManagedDir Condition="'$(GameManagedDir)' == '' and '$(MwcGameDir)' != ''">$(MwcGameDir)/mywintercar_Data/Managed</GameManagedDir>
+    <GameManagedDir Condition="'$(GameManagedDir)' == '' and '$(MscGameDir)' != ''">$(MscGameDir)/mysummercar_Data/Managed</GameManagedDir>
+    <FrameworkPathOverride>$(GameManagedDir)</FrameworkPathOverride>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile against the game's Unity 5 and Mono assemblies. -->
+    <GameAssembly Include="mscorlib;System;System.Core;UnityEngine;MSCLoader;PlayMaker" />
+    <Reference Include="@(GameAssembly)">
+      <HintPath>$(GameManagedDir)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="ValidateGameAssemblies" BeforeTargets="GetReferenceAssemblyPaths">
+    <Error Condition="'$(GameManagedDir)' == ''" Text="Set MWC_GAME_DIR or MSC_GAME_DIR to a game folder with MSCLoader installed." />
+    <Error Condition="!Exists('$(GameManagedDir)/%(GameAssembly.Identity).dll')" Text="Missing game assembly: $(GameManagedDir)/%(GameAssembly.Identity).dll" />
+  </Target>
+</Project>

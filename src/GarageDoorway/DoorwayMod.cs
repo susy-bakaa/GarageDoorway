@@ -1,0 +1,300 @@
+// Copyright (C) 2026 susy_baka
+// Licensed under GNU GPL version 3 with the Unity Runtime Linking Exception. See LICENSE.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using MSCLoader;
+using UnityEngine;
+
+namespace GarageDoorway
+{
+    public sealed partial class DoorwayMod : Mod
+    {
+        private const int VerifiedOpeningFormat = 0x32524447; // GDR2
+        private const int LegacyOpeningFormat = 0x31524447; // GDR1
+        private const int OpeningMeshCount = 3;
+        private static readonly string ReleaseVersion = typeof(DoorwayMod).Assembly.GetName().Version.ToString(3);
+
+        public override string ID { get { return "GarageDoorway"; } }
+        public override string Name { get { return "Garage Doorway"; } }
+        public override string Author { get { return "susy_baka"; } }
+        public override string Version { get { return ReleaseVersion; } }
+        public override string Description
+        {
+            get
+            {
+                return "Adds a working door between the pantry and garage, with optional pantry and entryway lights. " +
+                    "My Winter Car also supports doorway heat exchange.";
+            }
+        }
+        public override Game SupportedGames { get { return Game.MySummerCar_And_MyWinterCar; } }
+
+        private static bool IsSummerCar { get { return ModLoader.CurrentGame == Game.MySummerCar; } }
+        internal bool SupportsTemperature { get { return ModLoader.CurrentGame == Game.MyWinterCar; } }
+
+        private readonly List<Patch> patches = new List<Patch>();
+        private DoorwayAssets assets;
+        private SettingsDropDownList swingDirection;
+        private SettingsCheckBox pantryLighting;
+        private SettingsCheckBox entrywayLighting;
+        private HouseLightPatch pantryLight;
+        private HouseLightPatch entrywayLight;
+        private DoorwayLifetime lifetime;
+        private NativeDoorPatch door;
+        private FramePatch frame;
+        private BuildingLodPatch buildingLod;
+
+        public override void ModSetup()
+        {
+            SetupFunction(Setup.ModSettings, CreateSettings);
+            SetupFunction(Setup.ModSettingsLoaded, UpdateLights);
+            SetupFunction(Setup.PostLoad, Apply);
+            SetupFunction(Setup.OnModDisabled, Restore);
+            SetupFunction(Setup.OnMenuLoad, Restore);
+        }
+
+        private void CreateSettings()
+        {
+            swingDirection = Settings.AddDropDownList("doorSwing", "Door opens into (on next game load)",
+                new[] { "Garage", "Pantry" }, 0, null, true);
+            // Preserve the saved lighting preference across 1.0.0 builds.
+            pantryLighting = Settings.AddCheckBox("closetLight", "Add pantry light and switch",
+                false, UpdatePantryLight, true);
+            entrywayLighting = Settings.AddCheckBox("entrywayLight", "Add entryway light and switch",
+                false, UpdateEntrywayLight, true);
+            if (SupportsTemperature)
+                CreateHeatSettings();
+            CreateDebugSettings();
+        }
+
+        private void Apply()
+        {
+            if (lifetime)
+                return;
+
+            lifetime = DoorwayLifetime.WatchHouse(this, ApplyKitchenFireDamage, RestoreEntrywayLight, Restore);
+            if (!lifetime)
+                return;
+
+            ApplyDoorway(lifetime.KitchenBurned);
+            UpdateLights();
+        }
+
+        private void ApplyDoorway(bool kitchenBurned)
+        {
+            if (patches.Count != 0)
+                return;
+            if (ModLoader.IsModPresent("Home_garage_door"))
+            {
+                Debug.LogWarning("[Garage Doorway] Disable Home Garage Door to use this doorway.");
+                return;
+            }
+
+            try
+            {
+                Renderer[] walls = ReadOpening();
+                bool opensIntoPantry = swingDirection != null && swingDirection.GetSelectedItemIndex() == 1;
+                frame = FramePatch.Create(lifetime.Building, GetAssets(), opensIntoPantry);
+                if (!kitchenBurned)
+                    door = NativeDoorPatch.Create(lifetime.Building, opensIntoPantry);
+
+                Renderer[] detail = door == null ? new[] { frame.Renderer } : new[] { frame.Renderer, door.Renderer };
+                buildingLod = BuildingLodPatch.Create(lifetime.Building, IsSummerCar, walls, detail);
+                patches.Add(buildingLod);
+
+                foreach (Patch patch in patches)
+                    patch.Apply();
+                if (kitchenBurned)
+                    ApplyBurnedFinish();
+                frame.Apply();
+                if (door != null)
+                {
+                    door.Apply();
+                    lifetime.WatchDoor(door, RemoveInvalidDoorway);
+                }
+            }
+            catch (Exception exception)
+            {
+                RestoreDoorway();
+                Debug.LogWarning("[Garage Doorway] No doorway applied. " + exception.Message);
+                return;
+            }
+            Debug.Log(kitchenBurned
+                ? "[Garage Doorway] Applied the open passage in the burned kitchen."
+                : "[Garage Doorway] Applied the garage doorway and native swinging door.");
+        }
+
+        private Renderer[] ReadOpening()
+        {
+            List<Renderer> walls = new List<Renderer>(2);
+            using (BinaryReader reader = GetAssets().Open(DoorwayAsset.Opening))
+            {
+                int format = reader.ReadInt32();
+                if (format != VerifiedOpeningFormat && format != LegacyOpeningFormat)
+                    throw new IOException("Unknown doorway data format.");
+                if (reader.ReadInt32() != OpeningMeshCount)
+                    throw new IOException("Invalid doorway target count.");
+
+                using (StaticWallScene scene = format == VerifiedOpeningFormat
+                    ? new StaticWallScene(Path.Combine(Application.dataPath, "level2"))
+                    : null)
+                {
+                    for (int i = 0; i < OpeningMeshCount; i++)
+                    {
+                        MeshPatch mesh = MeshPatch.Read(reader, scene);
+                        patches.Add(mesh);
+                        if (mesh.Renderer)
+                            walls.Add(mesh.Renderer);
+                    }
+                }
+
+                patches.Add(BoxPatch.Read(reader));
+                patches.Add(ThresholdPatch.Read(reader));
+                if (reader.BaseStream.Position != reader.BaseStream.Length)
+                    throw new IOException("Extra data after the doorway meshes.");
+            }
+            return walls.ToArray();
+        }
+
+        private DoorwayAssets GetAssets()
+        {
+            if (assets == null)
+                assets = new DoorwayAssets(ModLoader.GetModAssetsFolder(this), IsSummerCar);
+            return assets;
+        }
+
+        private void RemoveInvalidDoorway(string reason)
+        {
+            RestoreDoorway();
+            Debug.LogWarning("[Garage Doorway] Removed the doorway. " + reason);
+        }
+
+        private void ApplyKitchenFireDamage()
+        {
+            RestoreLight(ref pantryLight);
+            if (buildingLod == null)
+                return;
+
+            RestoreDoor();
+            ApplyBurnedFinish();
+            Debug.Log("[Garage Doorway] Removed the door after permanent kitchen fire damage.");
+        }
+
+        private void ApplyBurnedFinish()
+        {
+            buildingLod.SetRenderers(frame.Renderer);
+            KitchenDebrisEdgePatch debris = null;
+            try
+            {
+                MeshRenderer source = KitchenDebrisEdgePatch.FindSource(lifetime.Building);
+                frame.Renderer.sharedMaterial = source.sharedMaterial;
+                debris = KitchenDebrisEdgePatch.Create(source);
+                debris.Apply();
+                buildingLod.SetRenderers(frame.Renderer, debris.Renderer);
+                patches.Add(debris);
+            }
+            catch (Exception exception)
+            {
+                if (debris != null)
+                    debris.Restore();
+                Debug.LogWarning("[Garage Doorway] Could not finish the burned passage. " + exception.Message);
+            }
+        }
+
+        private void UpdateLights()
+        {
+            UpdatePantryLight();
+            UpdateEntrywayLight();
+        }
+
+        private void UpdatePantryLight()
+        {
+            if (!lifetime || lifetime.KitchenBurned || lifetime.Condition == HouseCondition.Unavailable)
+                return;
+            UpdateLight(pantryLighting, ref pantryLight, "Pantry",
+                () => HouseLightPatch.CreatePantry(lifetime.Building, GetAssets()));
+        }
+
+        private void UpdateEntrywayLight()
+        {
+            if (!lifetime || lifetime.LivingRoomBurned || lifetime.Condition == HouseCondition.Unavailable)
+                return;
+            UpdateLight(entrywayLighting, ref entrywayLight, "entryway",
+                () => HouseLightPatch.CreateEntryway(lifetime.Building));
+        }
+
+        private static void UpdateLight(SettingsCheckBox setting, ref HouseLightPatch light,
+            string room, Func<HouseLightPatch> create)
+        {
+            if (setting == null || !setting.GetValue())
+            {
+                RestoreLight(ref light);
+                return;
+            }
+            if (light != null)
+                return;
+
+            try
+            {
+                light = create();
+                light.Apply();
+            }
+            catch (Exception exception)
+            {
+                RestoreLight(ref light);
+                Debug.LogWarning("[Garage Doorway] No " + room + " light applied. " + exception.Message);
+            }
+        }
+
+        private void RestoreEntrywayLight()
+        {
+            RestoreLight(ref entrywayLight);
+        }
+
+        private static void RestoreLight(ref HouseLightPatch light)
+        {
+            if (light == null)
+                return;
+            light.Restore();
+            light = null;
+        }
+
+        private void RestoreDoorway()
+        {
+            RestoreDoor();
+            for (int i = patches.Count - 1; i >= 0; i--)
+                patches[i].Restore();
+            patches.Clear();
+            if (frame != null)
+            {
+                frame.Restore();
+                frame = null;
+            }
+            buildingLod = null;
+        }
+
+        private void RestoreDoor()
+        {
+            if (door != null)
+            {
+                door.Restore();
+                door = null;
+            }
+        }
+
+        private void Restore()
+        {
+            if (lifetime)
+            {
+                lifetime.gameObject.SetActive(false);
+                UnityEngine.Object.Destroy(lifetime.gameObject);
+            }
+            lifetime = null;
+            ResetDebugSettings();
+            RestoreLight(ref pantryLight);
+            RestoreEntrywayLight();
+            RestoreDoorway();
+        }
+    }
+}

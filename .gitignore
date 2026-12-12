@@ -1,0 +1,52 @@
+# .NET and IDE output
+bin/
+obj/
+artifacts/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Python environments and caches
+.venv/
+__pycache__/
+.cache/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+
+# Local builds and unpacked releases
+/dist/
+Mods/
+/Assets/GarageDoorway/
+.garage-doorway-*/
+garage-doorway-assets-*/
+*.dll
+*.pdb
+*.bin
+*.exe
+*.zip
+*.7z
+*.rar
+*.log
+*.tmp
+
+# Local game installs, game data and loader output
+My Summer Car/
+My Winter Car/
+mysummercar_Data/
+mywintercar_Data/
+appmanifest_*.acf
+doorstop_config.ini
+MSCLoader_Preloader.txt
+output_log*.txt
+*.unity3d
+*.assets
+*.assets.split*
+*.resS
+*.resource
+
+# Desktop files
+.DS_Store
+Thumbs.db

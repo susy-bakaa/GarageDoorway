@@ -1,0 +1,85 @@
+# Implementation notes
+
+## Build and packaging
+
+Garage Doorway 1.4.0 uses one DLL for both games. Its MSCLoader ID is `GarageDoorway`, its display name is **Garage Doorway**, and its menu version comes from the C# project’s assembly version. My Summer Car build `20171487` and My Winter Car build `27330002` use the same Unity 5.0.0f4, PlayMaker and Mono framework assemblies. The project targets the games’ .NET 3.5-era runtime and can compile against either game’s MSCLoader installation.
+
+The release ZIP has `GarageDoorway.dll` at its root alongside `Assets/GarageDoorway/`, which holds both mesh packs and the source-code license. Extract the ZIP into either game’s `Mods` folder. The loose test build puts the same files in a `Mods` folder for merging into the game directory.
+
+`DoorwayAssets.cs` uses MSCLoader’s current game to open `GarageDoorwayMSC.bin` for My Summer Car or `GarageDoorwayMWC.bin` for My Winter Car. Each pack starts with `GWD1` and three little-endian 32-bit section lengths. The sections hold the wall and collider replacements, both wood surround variants, and the stock WC lamp mesh. The `GDR2` opening section includes fingerprints for the original wall triangles. Legacy `GDR1` data under the current My Winter Car filename uses the original combined-mesh checks. The mod obtains materials, textures and animation clips from the live scene.
+
+The games share the opening dimensions, triangle cuts, colliders, door donor, lighting circuits and fire markers. My Summer Car puts the wall renderers under `YARD/Building/MeshLOD` and the wood trim under the building’s `LOD` object. Its brick batch has a different vertex fingerprint, so the baker verifies and clips each game’s own walls. The WC fixture also has its own static batch and vertex count in My Summer Car.
+
+## Doorway and lights
+
+- `DoorwayMod.cs` owns MSCLoader settings and the scene lifecycle. On `PostLoad` it checks the house before reading the asset pack, then stages and validates changes before applying them. Returning to the menu or disabling the mod removes the added objects and restores surviving stock geometry. The two optional lights have separate settings. The Pantry light keeps its original saved setting ID.
+- `DoorwayLifetime.cs` uses `YARD/Building/HOUSEFIRE/Kitchen/1` as the permanent damage signal for the doorway. The stock kitchen fire FSM activates this mesh at the start of **Burn gfx** and when loading a save with kitchen damage. The Pantry belongs to `YARD/Building/KITCHEN`, so it shares the kitchen's damage state. The six room burn meshes also provide the separate whole-house check for the Debug fire button.
+- `WallGeometry.cs` replaces the two batched wall skins and the two blockers across the opening. It keeps the surrounding wall, approach floors and threshold support. `BuildingFrame.cs` and `DoorwayWoodFinish.cs` fit square wooden jambs and a flush sill to the clipped opening. The mod allocates the mesh for the selected swing when it loads the frame. On permanent kitchen damage, the frame swaps to the stock `wood_charred` material. Saves with kitchen damage load directly into this state.
+- The passage exposes an open edge under the stock `kitchen1` debris mesh. After kitchen damage, `BuildingFrame.cs` adds a two-triangle face that matches the debris material and UVs along the seam. The face follows the debris transform and visibility. The companion LOD group matches each game’s stock building transition and replaces the door renderer with the debris edge as the kitchen burns.
+- `NativeDoor.cs` clones `KITCHEN/DoorPantry`, which has the same handle, hinge clips, sounds and leaf mesh as `DoorMiddleroom`. The clone uses the measured garage doorway leaf fit and attaches to the building root so bathroom damage can destroy the middle room safely. The clone's `Use` FSM controls its own pivot and accepts local input.
+- `HouseLight.cs` builds the Pantry light from the hallway WC fixture and point light and clones the kitchen rocker with its own local state. A living-room fire can remove both WC donors. The baked fixture can then use the identical material from the surviving kitchen lamp, and the emitter is recreated with the stock WC settings. Permanent kitchen damage removes the Pantry fixture, emitter and switch.
+- The front entryway keeps its stock ceiling mesh and uses the same point light as the Pantry. The entryway and hallway meshes share the name `lamp_hallway` under `LIVINGROOM/LOD_livingroom`, so the mod selects the one at the measured front door position. An independent hallway-style rocker mounts inside the front door. The entryway lamp uses the `Livingroom` fuse that feeds the stock hallway lights. Permanent damage signaled by `HOUSEFIRE/Livingroom/1` removes the added emitter and switch, including on save load.
+- Both lamps require the house main switch, a powered appliance bus and their respective fuses. A rocker turning on checks power immediately. While the rocker is on, its circuit checks power every 0.1 scaled seconds and changes the light only when its power state changes.
+
+### Porting to a game update
+
+`StaticWallScene.cs` verifies the two rendered walls once during scene load. Unity keeps the stock batches unreadable through the normal mesh API, so the verifier reads the relevant serialized meshes from `level2`. It matches each live wall renderer to a unique subset using the live mesh metadata and renderer bounds. It fingerprints the referenced vertex records, including positions and shading attributes, and keeps triangle winding. The comparison tolerates rebatching, renumbered vertices and reordered triangles.
+
+The runtime check uses the installed scene and the baked wall fingerprints. A verified change to a combined mesh or subset number is logged. A wall change or a subset the mod cannot verify leaves the stock geometry in place and logs the reason. The doorway also validates the wall transforms and the stock colliders.
+
+`tools/bake.py` checks the measured asset hashes before extracting or clipping anything. `tools/bake_lamp.py` extracts the hallway WC fixture from its static batch. A complete asset bake shares one parsed scene across the opening, trim and fixture. The project keeps the measured object IDs for each supported scene beside the matching mesh subsets.
+
+If the hashes change, compare the affected scene paths, batch subsets, triangle selection, transforms and materials before updating them. Check the original collision blockers, doorway fit in both orientations, sill floor support, native handle, lamp placement and electrical gates on the new build. Merely changing the expected hashes does not retarget any mesh or collider.
+
+Steam build `27311178` moved the stored object and mesh IDs. The measured transforms, triangle selections and baked mesh pack match build `27296490`.
+
+Steam build `27330002` repacked the brick wall, garage wall and Pantry trim into changed static batches. The selected wall triangles and vertex attributes match the earlier build. The colliders, trim and Pantry fixture also match.
+
+## Temperature and carbon monoxide
+
+This section applies to My Winter Car. My Summer Car loads the doorway, both lights and the fire test without creating a temperature monitor or heat exchange controller.
+
+Vanilla gets the player's room temperature from a raycast to the region overhead. The Pantry and the strip immediately outside its stock door use `NoRainHouse2`. The main kitchen uses `NoRainHouse1`, which continues into the rest of the house. The garage has its own `NoRainGarage` zone with independent `Temp` and `CarbonMonoxide` values. These shared regions are the smallest stock temperature zones available at the passage.
+
+Vanilla exterior house doors cool both house zones at 0.022 °C per scaled second per open door. The fireplace can add 0.18 °C per scaled second to each house zone. In the garage, vanilla samples the overhead doors' angles to set its cooling and ventilation rates. The sauna has its own heating and door logic. The house regions also feed stock systems such as pipe freezing and the sauna's house-temperature baseline.
+
+Starting with 1.1.0, `DoorwayHeatExchange` reads the stock `DoorOpen` state from both interior doors and updates the three existing `Data/Temp` values after stock PlayMaker updates. It waits for the zones to finish loading. The Pantry exchanges heat through the Pantry-to-garage door. The main kitchen also participates while the kitchen-to-Pantry door is open. Each connected house region begins to cool when it is more than 5 °C warmer than the garage. It keeps its own randomly selected stopping difference of 0.5–5 °C for that exchange. The mod can start a new exchange once the difference exceeds 5 °C again. Closing the kitchen-to-Pantry door ends the kitchen's exchange. Closing the Pantry-to-garage door, switching the feature off or losing an intact doorway ends both exchanges.
+
+At normal speed in quiet rooms, a 10 °C difference initially closes by about 0.18 °C per minute in the Pantry. A 40 °C difference initially closes by about 0.72 °C per minute. The main kitchen exchanges heat at 60% of the Pantry's rate for the same difference. With optional garage warming enabled, the quiet-room calculation puts three quarters of each region's exchange on the house side. With both doors open, the garage gets one quarter from whichever region contributes more. With only the Pantry-to-garage door open, the garage gets one third of the Pantry's usual warming contribution. Pantry cooling uses the same rate on either route. Each side gives way independently to opposing stock temperature trends. Active fireplace heat and overhead-door cooling also count when the stock temperature reaches its limit.
+
+The heat controller tracks door-open time each frame using cached PlayMaker references. It reads temperature readiness, samples trends and applies heat transfers at 0.25 scaled-second intervals.
+
+For a graphical check, start with both overhead garage leaves shut and a garage more than 5 °C colder than the house. Raise **Heat exchange speed** with the garage passage open and the kitchen-to-Pantry door shut. In **Debug**, the Pantry should cool on its own. Open the kitchen-to-Pantry door to add gentler kitchen cooling, then close the garage passage to stop both effects. Enable garage warming for a second pass. Try an active fireplace and open overhead leaves separately to see the house and garage yield to vanilla on the affected side, then repeat at 1× to judge the pace.
+
+## Debug controls
+
+The **Debug** section starts collapsed. In My Winter Car its three readings come from the same stock temperature variables used by the heat exchange. The readouts also work with heat exchange disabled. They sample four times per real second and show the net change over roughly two scaled seconds in °C per minute. The mod reuses the latest formatted text when the reading holds steady. The rate includes vanilla and doorway effects. When the game is paused the latest measured rate stays visible.
+
+The fire test sends the stock room `Simulation` FSM its own `FIRE` event. A room must be ready to accept the event and the house must be intact. The game controls the fire's ignition, extinguishing, permanent damage and spread. The button silently ignores attempts outside 75 m of the parents’ house.
+
+## Release handoff
+
+### Version 1.4.0
+
+- **My Summer Car, Steam build `20171487`.** 95 isolated Unity checks covered both swing directions, collision and threshold support, the two light circuits, normal ignition and early extinguishing, permanent room damage and the charred passage on a native Continue load. The tests confirmed the heat controls and temperature monitor are absent in this game. The alternate-swing collision check moved a loose stock steering column clear of the test path.
+- **My Winter Car, Steam build `27330002`.** 101 isolated Unity checks covered both swings, lights, the three temperature readings, both heat routes, early extinguishing and permanent fire damage, a burned save, and acceptance of a pack baked against build `27296490` after two verified wall rebatches. A separate simulation passed 68 deterministic heat checks.
+- Both games loaded the staged DLL through MSCLoader 1.4.2 build 410. The ZIP entries match the loose `Mods` files. The My Winter Car asset pack is byte-for-byte identical to the 1.3.0 pack for that build.
+- On the build machine, the median My Winter Car asset bake dropped from 2.44 s to 1.73 s over three runs per version. At runtime, the mod creates only the chosen surround mesh and reuses steady temperature readouts. The heat controller averaged under 1 µs per simulated frame in the isolated Unity timing loop.
+
+The author playtested 1.4.0 in both games and confirmed it worked. After adopting the final filenames, the same mesh bytes passed another 41 isolated checks in My Summer Car and 46 in My Winter Car. The [release brief](release-1.4.0.md) records the player-facing features, install layout, and material for the Nexus listings.
+
+### Earlier versions
+
+The refreshed 1.3.0 package passed 135 isolated Unity checks on Steam build `27330002`. A bake from build `27296490` loaded on the newer scene and logged both changed batches. Both swing directions restored a walkable opening. Changing a single garage-wall vertex in a test copy caused the doorway to reject the wall and the entryway lamp still operated. A further 43 checks passed on build `27296490` with the legacy `GDR1` asset.
+
+Version 1.3.0 passed 92 deterministic thermal checks and 90 isolated Unity checks on Steam build `27311178`. The Unity runs covered the switch's pick ray, the stock fixture lighting up, both optional lighting circuits, both heat routes, early extinguishing, kitchen-only damage and partial and full burned saves. A fixed 240 × 240 software render measured 32.8 ms with the entryway light off and 33.4 ms with it on. The bound heat controller averaged under 1 µs per simulated frame. Check the switch placement, shadows and frame rate on the target hardware during the playthrough.
+
+The 1.2.0 kitchen-fire revision passed 78 isolated Unity checks on Steam build `27311178`. They covered both door swings, early kitchen extinguishing, bathroom fire spreading into the kitchen, the Pantry lamp after loss of its WC donors, and loading saves with and without permanent kitchen damage. The charred frame appeared at the start of permanent kitchen damage and rendered on both sides when loading a burned save. The passage stayed walkable in both directions.
+
+Version 1.2.0 was built against Steam build `27311178`. Isolated Unity checks exercised the MSCLoader settings, live signed readings with heat exchange off, room-specific native ignition, the 75 m fire limit and rejection of all six room choices on a loaded burned save. The thermal regression checks covered both door routes and the new speed range.
+
+Version 1.1.0 passed 39 automated Unity checks per configuration on Steam build `27311178` with the Garage swing and `27296490` with the Pantry swing. The checks exercised the normal MSCLoader load hook, native door transitions, separate room effects, settings, stock heating and cooling opposition, and fire teardown. The release ZIP and loose `Mods` folder contain the same DLL and mesh pack.
+
+Version 1.0.0 passed 53 intact-house checks and 78 fire and settings checks in isolated copies of Steam build `27296490`. The fire checks covered early extinguishing, in-place conversion, destruction of the donor room, partial and full burned saves, the later reveal of the kitchen debris, and traversal in both directions. A separate Proton run loaded the fully burned save through Continue and MSCLoader’s normal `PostLoad` hook. Before-and-after views from two garage-side angles confirmed that the face covers the gap at the sill.
+
+Manual playtesting passed in the isolated copy and the regular installation. A kitchen-origin fire in the regular installation converted the doorway when the kitchen and Pantry took damage during an unsaved run.
