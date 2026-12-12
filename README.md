@@ -1,12 +1,12 @@
 # Garage Doorway
 
-Garage Doorway 1.4.0 by **susy_baka** adds a working door between the parents’ garage and Pantry in **My Summer Car** and **My Winter Car**. It uses the game’s normal door interaction, swing and sounds. The door blocks the passage when shut, and its wooden frame and flush sill match the house.
+Garage Doorway adds a working door between the parents' garage and pantry in **My Summer Car** and **My Winter Car**. It uses the game's normal door interaction, animations and sounds. The door blocks the passage when shut, and it matches the vanilla house's visuals.
 
 ## Install
 
 Install MSCLoader for your game and use the `Mods` folder you selected during setup. [MSCLoader 1.4.2](https://github.com/piotrulos/MSCModLoader/releases/tag/v1.4.2)
 
-Extract `GarageDoorway-1.4.0.zip` **directly into the game’s `Mods` folder**. The DLL loads the right mesh pack for the game you’re playing. Keep both packs in the folder and use one garage-door mod at a time.
+Extract `GarageDoorway-<version>.zip` **directly into the game's `Mods` folder**. The DLL loads the right mesh pack for the game you're playing. Keep both packs in the folder and use one garage-door mod at a time.
 
 ```text
 Mods/GarageDoorway.dll
@@ -16,8 +16,6 @@ Mods/Assets/GarageDoorway/LICENSE
 ```
 
 Under Proton, add `WINEDLLOVERRIDES="winhttp=n,b" %command%` to the game’s Steam launch options. [MSCLoader Proton setup](https://github.com/piotrulos/MSCModLoader/discussions/225)
-
-If you tested an earlier 1.4.0 package, replace the DLL and both packs together before launching. Remove the preview files `GarageDoorway-MSC.bin` and `GarageDoorway.bin` from `Mods/Assets/GarageDoorway`.
 
 Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam build `27330002`.
 
@@ -31,17 +29,17 @@ Both lights use house power. You can enable either one on its own.
 
 ## House fires
 
-Permanent kitchen fire damage removes the door, Pantry light and Pantry switch. The passage stays walkable with a charred frame and sill, including when you load a save with kitchen fire damage. Fires elsewhere leave the door in place while the kitchen is intact. Permanent living-room damage removes the entryway light and switch.
+Permanent kitchen fire damage removes the door, pantry light and pantry switch. The passage stays walkable with a charred frame, including when you load a save with kitchen fire damage. Fires elsewhere leave the door in place while the kitchen is intact. Permanent living-room damage removes the entryway light and switch.
 
-To try a stock house fire, expand **Debug**, choose a room and press **Start test fire** within 75 m of the intact parents’ house. Use a disposable save to test it.
+To try a stock house fire, expand **Debug**, choose a room and press **Start test fire** within 75 m of the intact parents' house. Use a disposable save to test it.
 
 ## Temperature in My Winter Car
 
-- **Enable doorway heat exchange** is off by default. With the new door open, a garage more than 5 °C colder than the Pantry can slowly cool it. Opening the kitchen-to-Pantry door lets the kitchen cool too, at a gentler rate.
-- **Let the house warm the garage** is off by default and requires heat exchange. The Pantry can warm the garage with the new door open. Open both doors for the full warming effect. The fireplace and overhead garage doors still affect temperatures on their respective sides.
-- **Heat exchange speed** runs from **0.1× to 100×** and defaults to **1×**. Heat settings take effect during play.
+- **Enable doorway heat exchange** is off by default. With the new door open, a garage more than 5°C colder than the pantry can slowly cool it. Opening the kitchen-to-pantry door lets the kitchen cool too, at a gentler rate.
+- **Let the house warm the garage** is off by default and requires heat exchange. The pantry can warm the garage with the new door open. Open both doors for the full warming effect. The fireplace and overhead garage doors still affect temperatures on their respective sides.
+- **Heat exchange speed** runs from **0.1x to 100x** and defaults to **1x**. Heat settings take effect during play.
 
-Expand **Debug** for live Pantry, Kitchen and Garage temperatures and their recent changes in °C per minute. The readouts also work with heat exchange off.
+Expand **Debug** for live Pantry, Kitchen and Garage temperatures and their recent changes in celsius per minute. The readouts also work with heat exchange off.
 
 ## Build from your game install
 
@@ -66,4 +64,6 @@ At game load, the mod verifies the actual wall triangles and can reuse the openi
 
 The source code is licensed under GNU GPL version 3 with the Unity Runtime Linking Exception. The mesh packs are generated from each local game installation. [License](LICENSE)
 
-The [1.4.0 release brief](docs/release-1.4.0.md) covers features, tested builds, and installation details for both games.
+This mod was created with AI Assistance. If you do not like the use of AI in programming please skip this one then and move onto something else. Everything was manually verified and playtested extensively for few days to ensure nothing breaks in the real game. I also reviewed the whole mod's source code manually to ensure it is up to my standards as C# developer. I also benchmarked the performance so everything should run smoothly.
+
+For agents, the [1.4.0 release brief](docs/release-1.4.0.md) covers features, tested builds, and installation details for both games.
