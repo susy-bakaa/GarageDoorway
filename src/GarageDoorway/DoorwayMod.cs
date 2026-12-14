@@ -14,6 +14,7 @@ namespace GarageDoorway
         private const int VerifiedOpeningFormat = 0x32524447; // GDR2
         private const int LegacyOpeningFormat = 0x31524447; // GDR1
         private const int OpeningMeshCount = 3;
+        private const string LightSwitchesSaveKey = "lightSwitches";
         private static readonly string ReleaseVersion = typeof(DoorwayMod).Assembly.GetName().Version.ToString(3);
 
         public override string ID { get { return "GarageDoorway"; } }
@@ -40,6 +41,8 @@ namespace GarageDoorway
         private SettingsCheckBox entrywayLighting;
         private HouseLightPatch pantryLight;
         private HouseLightPatch entrywayLight;
+        private bool pantrySwitchOn;
+        private bool entrywaySwitchOn;
         private DoorwayLifetime lifetime;
         private NativeDoorPatch door;
         private FramePatch frame;
@@ -50,6 +53,7 @@ namespace GarageDoorway
             SetupFunction(Setup.ModSettings, CreateSettings);
             SetupFunction(Setup.ModSettingsLoaded, UpdateLights);
             SetupFunction(Setup.PostLoad, Apply);
+            SetupFunction(Setup.OnSave, SaveLightSwitches);
             SetupFunction(Setup.OnModDisabled, Restore);
             SetupFunction(Setup.OnMenuLoad, Restore);
         }
@@ -78,6 +82,7 @@ namespace GarageDoorway
                 return;
 
             ApplyDoorway(lifetime.KitchenBurned);
+            LoadLightSwitches();
             UpdateLights();
         }
 
@@ -117,7 +122,15 @@ namespace GarageDoorway
             catch (Exception exception)
             {
                 RestoreDoorway();
-                Debug.LogWarning("[Garage Doorway] No doorway applied. " + exception.Message);
+                WallRendererDisabledException disabledWall = exception as WallRendererDisabledException;
+                if (disabledWall != null && !IsSummerCar && ModLoader.IsModPresent("ReFrame"))
+                {
+                    // ReFrame owns the disabled renderer until it restores it on approach or on toggle-off.
+                    lifetime.WaitForWallRenderer(disabledWall.Renderer, ApplyDoorway);
+                    Debug.Log("[Garage Doorway] Waiting for the house wall to render again. " + exception.Message);
+                }
+                else
+                    Debug.LogWarning("[Garage Doorway] No doorway applied. " + exception.Message);
                 return;
             }
             Debug.Log(kitchenBurned
@@ -208,27 +221,57 @@ namespace GarageDoorway
             UpdateEntrywayLight();
         }
 
+        private void LoadLightSwitches()
+        {
+            bool[] switches = null;
+            try
+            {
+                switches = SaveLoad.ReadValueAsArray<bool>(this, LightSwitchesSaveKey);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[Garage Doorway] Could not read the saved light switches. " + exception.Message);
+            }
+            bool hasSavedSwitches = switches != null && switches.Length == 2;
+            pantrySwitchOn = hasSavedSwitches && switches[0];
+            entrywaySwitchOn = hasSavedSwitches && switches[1];
+        }
+
+        private void SaveLightSwitches()
+        {
+            if (!lifetime)
+                return;
+
+            SaveLoad.WriteValue(this, LightSwitchesSaveKey, new[]
+            {
+                pantryLight != null ? pantryLight.IsOn : pantrySwitchOn,
+                entrywayLight != null ? entrywayLight.IsOn : entrywaySwitchOn,
+            });
+        }
+
         private void UpdatePantryLight()
         {
             if (!lifetime || lifetime.KitchenBurned || lifetime.Condition == HouseCondition.Unavailable)
                 return;
-            UpdateLight(pantryLighting, ref pantryLight, "Pantry",
-                () => HouseLightPatch.CreatePantry(lifetime.Building, GetAssets()));
+            UpdateLight(pantryLighting, ref pantryLight, ref pantrySwitchOn, "Pantry",
+                on => HouseLightPatch.CreatePantry(lifetime.Building, GetAssets(), on));
         }
 
         private void UpdateEntrywayLight()
         {
             if (!lifetime || lifetime.LivingRoomBurned || lifetime.Condition == HouseCondition.Unavailable)
                 return;
-            UpdateLight(entrywayLighting, ref entrywayLight, "entryway",
-                () => HouseLightPatch.CreateEntryway(lifetime.Building));
+            UpdateLight(entrywayLighting, ref entrywayLight, ref entrywaySwitchOn, "entryway",
+                on => HouseLightPatch.CreateEntryway(lifetime.Building, on));
         }
 
-        private static void UpdateLight(SettingsCheckBox setting, ref HouseLightPatch light,
-            string room, Func<HouseLightPatch> create)
+        private static void UpdateLight(SettingsCheckBox setting, ref HouseLightPatch light, ref bool switchOn,
+            string room, Func<bool, HouseLightPatch> create)
         {
             if (setting == null || !setting.GetValue())
             {
+                if (light != null)
+                    switchOn = light.IsOn;
                 RestoreLight(ref light);
                 return;
             }
@@ -237,7 +280,7 @@ namespace GarageDoorway
 
             try
             {
-                light = create();
+                light = create(switchOn);
                 light.Apply();
             }
             catch (Exception exception)

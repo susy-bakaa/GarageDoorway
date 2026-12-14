@@ -39,6 +39,8 @@ namespace GarageDoorway
         private DoorwayTemperatureMonitor temperatureMonitor;
         private DoorwayHeatExchange heatExchange;
         private bool checkedHeatExchange;
+        private MeshRenderer waitingWall;
+        private Action<bool> retryDoorway;
         private Action<string> onDoorInvalid;
         private int stagedFrame;
         private bool checkedStart;
@@ -121,6 +123,12 @@ namespace GarageDoorway
             stagedFrame = Time.frameCount;
         }
 
+        internal void WaitForWallRenderer(MeshRenderer renderer, Action<bool> retry)
+        {
+            waitingWall = renderer;
+            retryDoorway = retry;
+        }
+
         private void LateUpdate()
         {
             HouseCondition condition = Condition;
@@ -146,6 +154,14 @@ namespace GarageDoorway
                 door = null;
                 heatExchange = null;
                 onKitchenDamaged();
+            }
+
+            if (retryDoorway != null && (!waitingWall || waitingWall.enabled))
+            {
+                Action<bool> retry = retryDoorway;
+                retryDoorway = null;
+                waitingWall = null;
+                retry(KitchenBurned);
             }
 
             if (temperatureMonitor != null)

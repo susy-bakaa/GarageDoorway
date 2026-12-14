@@ -24,13 +24,13 @@ namespace GarageDoorway
             get
             {
                 return clone && clone.activeInHierarchy && building && clone.transform.parent == building &&
-                    pivot && Renderer && use && use.isActiveAndEnabled;
+                    pivot && Renderer && ReFrameFsmCompatibility.IsAvailable(use);
             }
         }
 
         public bool IsOpen
         {
-            get { return use && use.isActiveAndEnabled && open != null && open.Value; }
+            get { return use && open != null && open.Value; }
         }
 
         public static NativeDoorPatch Create(Transform building, bool opensIntoPantry)
@@ -47,9 +47,10 @@ namespace GarageDoorway
             Animation animation = donorPivot ? donorPivot.GetComponent<Animation>() : null;
             PlayMakerFSM use = handle ? handle.GetPlayMaker("Use") : null;
 
-            if (!mesh || !mesh.sharedMesh || !renderer || !renderer.enabled || !renderer.sharedMaterial ||
+            if (!mesh || !mesh.sharedMesh || !renderer || !renderer.sharedMaterial ||
                 !body || !body.isKinematic || !leafCollider || !leafCollider.enabled || leafCollider.isTrigger ||
-                !handleCollider || !handleCollider.enabled || !handleCollider.isTrigger || !use || !use.enabled ||
+                !handleCollider || !handleCollider.enabled || !handleCollider.isTrigger ||
+                !ReFrameFsmCompatibility.IsAvailable(use) ||
                 !animation || !animation.GetClip("door_white_open") || !animation.GetClip("door_white_close") ||
                 leaf.gameObject.layer == 27 || handle.gameObject.layer == 27 ||
                 !leaf.gameObject.activeInHierarchy || !handle.gameObject.activeInHierarchy)
@@ -79,10 +80,12 @@ namespace GarageDoorway
                 cloneLeaf.localPosition = new Vector3(-0.032f, -0.355f, -0.013f);
                 cloneLeaf.localScale = new Vector3(0.89936f, 1f, 0.9721175f);
                 patch.Renderer = cloneLeaf.GetComponent<MeshRenderer>();
+                patch.Renderer.enabled = true;
 
                 patch.use = patch.pivot.Find("Handle").GetPlayMaker("Use");
                 patch.use.Fsm.GlobalTransitions = Array.FindAll(patch.use.Fsm.GlobalTransitions,
                     delegate(FsmTransition transition) { return transition.EventName != "GLOBALEVENT"; });
+                patch.use.enabled = true;
                 return patch;
             }
             catch

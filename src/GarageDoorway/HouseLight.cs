@@ -18,6 +18,9 @@ namespace GarageDoorway
         private static readonly Vector3 EntrywayLampOffset = new Vector3(0f, -0.237f, -0.0093f);
         private readonly GameObject root;
         private Mesh fixtureMesh;
+        private FsmBool switchOn;
+
+        internal bool IsOn { get { return switchOn.Value; } }
 
         private HouseLightPatch(Transform room, string name)
         {
@@ -26,7 +29,7 @@ namespace GarageDoorway
             root.transform.SetParent(room, true);
         }
 
-        internal static HouseLightPatch CreatePantry(Transform building, DoorwayAssets assets)
+        internal static HouseLightPatch CreatePantry(Transform building, DoorwayAssets assets, bool initiallyOn)
         {
             Transform pantry = building.Find("KITCHEN/Pantry");
             Transform sourceSwitch = building.Find("Dynamics/LightSwitches/switch_kitchen");
@@ -49,7 +52,8 @@ namespace GarageDoorway
                 GameObject lamp = patch.CreateLamp(building, appliances, "Kitchen", sourceLight,
                     "Pantry lamp", PantryFixturePosition + offset);
                 // The plate sits 11.8 mm roomward of the Pantry wall, matching the kitchen switch.
-                patch.CreateSwitch(sourceSwitch, lamp, "Pantry light switch", new Vector3(-12.962f, 0.833f, 5.94f), 90f);
+                patch.CreateSwitch(sourceSwitch, lamp, "Pantry light switch",
+                    new Vector3(-12.962f, 0.833f, 5.94f), 90f, initiallyOn);
                 return patch;
             }
             catch
@@ -59,7 +63,7 @@ namespace GarageDoorway
             }
         }
 
-        internal static HouseLightPatch CreateEntryway(Transform building)
+        internal static HouseLightPatch CreateEntryway(Transform building, bool initiallyOn)
         {
             Transform livingRoom = building.Find("LIVINGROOM");
             Transform fixture = FindEntrywayFixture(livingRoom);
@@ -74,7 +78,8 @@ namespace GarageDoorway
                 GameObject lamp = patch.CreateLamp(building, appliances, "Livingroom", FindWcLight(appliances),
                     "Entryway lamp", fixture.position + EntrywayLampOffset);
                 // Mount on the inside face of the front wall, clear of the door swing and fuse box.
-                patch.CreateSwitch(sourceSwitch, lamp, "Entryway light switch", new Vector3(-12.562f, 0.846f, 9.37f), 0f);
+                patch.CreateSwitch(sourceSwitch, lamp, "Entryway light switch",
+                    new Vector3(-12.562f, 0.846f, 9.37f), 0f, initiallyOn);
                 return patch;
             }
             catch
@@ -145,7 +150,8 @@ namespace GarageDoorway
             return lamp;
         }
 
-        private void CreateSwitch(Transform source, GameObject lamp, string name, Vector3 position, float turn)
+        private void CreateSwitch(Transform source, GameObject lamp, string name, Vector3 position, float turn,
+            bool initiallyOn)
         {
             if (!source)
                 throw new IOException("The stock light switch is unavailable.");
@@ -160,15 +166,15 @@ namespace GarageDoorway
                 throw new IOException("The stock light switch Use FSM has changed.");
 
             FsmGameObject lights = use.FsmVariables.FindFsmGameObject("Lights");
-            FsmBool on = use.FsmVariables.FindFsmBool("Switch");
-            if (lights == null || on == null)
+            switchOn = use.FsmVariables.FindFsmBool("Switch");
+            if (lights == null || switchOn == null)
                 throw new IOException("The stock light switch controls are unavailable.");
 
             // Start at the native rocker-position state and leave the stock save states unreachable.
             use.Fsm.GlobalTransitions = new FsmTransition[0];
             use.Fsm.StartState = "Position";
             lights.Value = lamp;
-            on.Value = false;
+            switchOn.Value = initiallyOn;
             wallSwitch.SetActive(true);
         }
 

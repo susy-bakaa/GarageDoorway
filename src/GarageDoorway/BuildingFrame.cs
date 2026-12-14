@@ -194,11 +194,16 @@ namespace GarageDoorway
 
         public static BuildingLodPatch Create(Transform building, bool summerCar, Renderer[] geometry, params Renderer[] detail)
         {
-            LODGroup original = building.GetComponent<LODGroup>();
-            if (!original || original.lodCount != 1)
-                throw new IOException("Unexpected house LOD group.");
-
             BuildingLodPatch patch = new BuildingLodPatch();
+            LODGroup original = building.GetComponent<LODGroup>();
+            if (!original)
+            {
+                Debug.Log("[Garage Doorway] House LOD group is absent. The doorway will use the house's current visibility.");
+                return patch;
+            }
+            if (original.lodCount != 1)
+                throw new IOException("Unexpected house LOD level count: " + original.lodCount + ".");
+
             patch.geometry = geometry;
             patch.stockGroup = original;
             // Unity 5.0 exposes SetLODS but cannot read the stock threshold through the player API.
@@ -222,6 +227,14 @@ namespace GarageDoorway
 
         public void SetRenderers(params Renderer[] detail)
         {
+            if (!group)
+                return;
+            if (!stockGroup)
+            {
+                group.enabled = false;
+                return;
+            }
+
             Renderer[] renderers = geometry;
             if (detail.Length > 0)
             {
@@ -238,7 +251,8 @@ namespace GarageDoorway
 
         public override void Apply()
         {
-            controller.SetActive(true);
+            if (controller)
+                controller.SetActive(true);
         }
 
         public override void Restore()

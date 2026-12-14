@@ -2,7 +2,7 @@
 
 ## Build and packaging
 
-Garage Doorway 1.4.0 uses one DLL for both games. Its MSCLoader ID is `GarageDoorway`, its display name is **Garage Doorway**, and its menu version comes from the C# project’s assembly version. My Summer Car build `20171487` and My Winter Car build `27330002` use the same Unity 5.0.0f4, PlayMaker and Mono framework assemblies. The project targets the games’ .NET 3.5-era runtime and can compile against either game’s MSCLoader installation.
+Garage Doorway uses one DLL for both games. Its MSCLoader ID is `GarageDoorway`, its display name is **Garage Doorway**, and its menu version comes from the C# project’s assembly version. My Summer Car build `20171487` and My Winter Car build `27330002` use the same Unity 5.0.0f4, PlayMaker and Mono framework assemblies. The project targets the games’ .NET 3.5-era runtime and can compile against either game’s MSCLoader installation.
 
 The release ZIP has `GarageDoorway.dll` at its root alongside `Assets/GarageDoorway/`, which holds both mesh packs and the source-code license. Extract the ZIP into either game’s `Mods` folder. The loose test build puts the same files in a `Mods` folder for merging into the game directory.
 
@@ -16,16 +16,21 @@ The games share the opening dimensions, triangle cuts, colliders, door donor, li
 - `DoorwayLifetime.cs` uses `YARD/Building/HOUSEFIRE/Kitchen/1` as the permanent damage signal for the doorway. The stock kitchen fire FSM activates this mesh at the start of **Burn gfx** and when loading a save with kitchen damage. The Pantry belongs to `YARD/Building/KITCHEN`, so it shares the kitchen's damage state. The six room burn meshes also provide the separate whole-house check for the Debug fire button.
 - `WallGeometry.cs` replaces the two batched wall skins and the two blockers across the opening. It keeps the surrounding wall, approach floors and threshold support. `BuildingFrame.cs` and `DoorwayWoodFinish.cs` fit square wooden jambs and a flush sill to the clipped opening. The mod allocates the mesh for the selected swing when it loads the frame. On permanent kitchen damage, the frame swaps to the stock `wood_charred` material. Saves with kitchen damage load directly into this state.
 - The passage exposes an open edge under the stock `kitchen1` debris mesh. After kitchen damage, `BuildingFrame.cs` adds a two-triangle face that matches the debris material and UVs along the seam. The face follows the debris transform and visibility. The companion LOD group matches each game’s stock building transition and replaces the door renderer with the debris edge as the kitchen burns.
-- `NativeDoor.cs` clones `KITCHEN/DoorPantry`, which has the same handle, hinge clips, sounds and leaf mesh as `DoorMiddleroom`. The clone uses the measured garage doorway leaf fit and attaches to the building root so bathroom damage can destroy the middle room safely. The clone's `Use` FSM controls its own pivot and accepts local input.
+- `NativeDoor.cs` clones `KITCHEN/DoorPantry`, which has the same handle, hinge clips, sounds and leaf mesh as `DoorMiddleroom`. The clone uses the measured garage doorway leaf fit and attaches to the building root so bathroom damage can destroy the middle room safely. The clone's `Use` FSM controls its own pivot and accepts local input. `ReFrameFsmCompatibility.cs` checks for a temporary ReFrame pause when a door control is disabled. The lifetime checks still cover the door’s hierarchy, renderer and FSM, and heat exchange reads the current open state of sleeping controls.
 - `HouseLight.cs` builds the Pantry light from the hallway WC fixture and point light and clones the kitchen rocker with its own local state. A living-room fire can remove both WC donors. The baked fixture can then use the identical material from the surviving kitchen lamp, and the emitter is recreated with the stock WC settings. Permanent kitchen damage removes the Pantry fixture, emitter and switch.
 - The front entryway keeps its stock ceiling mesh and uses the same point light as the Pantry. The entryway and hallway meshes share the name `lamp_hallway` under `LIVINGROOM/LOD_livingroom`, so the mod selects the one at the measured front door position. An independent hallway-style rocker mounts inside the front door. The entryway lamp uses the `Livingroom` fuse that feeds the stock hallway lights. Permanent damage signaled by `HOUSEFIRE/Livingroom/1` removes the added emitter and switch, including on save load.
 - Both lamps require the house main switch, a powered appliance bus and their respective fuses. A rocker turning on checks power immediately. While the rocker is on, its circuit checks power every 0.1 scaled seconds and changes the light only when its power state changes.
+- `OnSave` stores both rocker positions under Garage Doorway’s ID in MSCLoader’s `Mods.txt`. On `PostLoad`, the cloned `Use` FSM starts in its native `Position` state with the saved `Switch` value. Saves without Garage Doorway switch data start with both switches off.
 
 ### Porting to a game update
 
 `StaticWallScene.cs` verifies the two rendered walls once during scene load. Unity keeps the stock batches unreadable through the normal mesh API, so the verifier reads the relevant serialized meshes from `level2`. It matches each live wall renderer to a unique subset using the live mesh metadata and renderer bounds. It fingerprints the referenced vertex records, including positions and shading attributes, and keeps triangle winding. The comparison tolerates rebatching, renumbered vertices and reordered triangles.
 
 The runtime check uses the installed scene and the baked wall fingerprints. A verified change to a combined mesh or subset number is logged. A wall change or a subset the mod cannot verify leaves the stock geometry in place and logs the reason. The doorway also validates the wall transforms and the stock colliders.
+
+The companion LOD group is optional. When a mod removes the `LODGroup` from `YARD/Building`, the opening still goes through the same mesh and collider checks. Its renderers then follow the active state of their house objects without an additional LOD cutoff. See [mod compatibility](compatibility.md) for the investigated mods and the test workflow.
+
+With ReFrame present in My Winter Car, a disabled stock wall renderer postpones application. `DoorwayLifetime` watches the affected renderer and retries once it is enabled or the object disappears. The retry goes through `ApplyDoorway` with the current kitchen-fire state and repeats normal validation.
 
 `tools/bake.py` checks the measured asset hashes before extracting or clipping anything. `tools/bake_lamp.py` extracts the hallway WC fixture from its static batch. A complete asset bake shares one parsed scene across the opening, trim and fixture. The project keeps the measured object IDs for each supported scene beside the matching mesh subsets.
 
@@ -58,6 +63,10 @@ The **Debug** section starts collapsed. In My Winter Car its three readings come
 The fire test sends the stock room `Simulation` FSM its own `FIRE` event. A room must be ready to accept the event and the house must be intact. The game controls the fire's ignition, extinguishing, permanent damage and spread. The button silently ignores attempts outside 75 m of the parents’ house.
 
 ## Release handoff
+
+### Version 1.4.1
+
+Compatibility with the supplied Farm Restoration Project and both ReFrame builds was verified in isolated copies of both games. See the [compatibility test matrix](compatibility.md). The two mesh packs match the 1.4.0 packs for the same Steam builds.
 
 ### Version 1.4.0
 

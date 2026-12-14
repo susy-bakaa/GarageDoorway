@@ -19,6 +19,8 @@ Under Proton, add `WINEDLLOVERRIDES="winhttp=n,b" %command%` to the game’s Ste
 
 Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam build `27330002`.
 
+See [mod compatibility](docs/compatibility.md) for tested combinations and known conflicts.
+
 ## Settings
 
 - **Door opens into** defaults to **Garage**. Pick **Pantry** to reverse the swing, then return to the main menu and reload your save.
@@ -26,6 +28,7 @@ Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` an
 - **Add entryway light and switch** is off by default. The switch is inside the front door and lights the existing ceiling fixture by the fuse box. The light shares the hallway fuse.
 
 Both lights use house power. You can enable either one on its own.
+Saving the game remembers both switch positions in MSCLoader’s `Mods.txt` beside the game save. Both switches start off when loading a save without switch data.
 
 ## House fires
 

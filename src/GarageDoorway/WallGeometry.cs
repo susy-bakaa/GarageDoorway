@@ -6,6 +6,17 @@ using UnityEngine;
 
 namespace GarageDoorway
 {
+    internal sealed class WallRendererDisabledException : IOException
+    {
+        internal readonly MeshRenderer Renderer;
+
+        internal WallRendererDisabledException(string path, MeshRenderer renderer)
+            : base("Stock wall renderer is disabled on " + path + ".")
+        {
+            Renderer = renderer;
+        }
+    }
+
     internal sealed class MeshPatch : Patch
     {
         private MeshRenderer originalRenderer;
@@ -47,10 +58,12 @@ namespace GarageDoorway
             {
                 MeshFilter filter = target.GetComponent<MeshFilter>();
                 patch.originalRenderer = target.GetComponent<MeshRenderer>();
-                if (!filter || !patch.originalRenderer || !patch.originalRenderer.enabled ||
+                if (!filter || !patch.originalRenderer ||
                     !patch.originalRenderer.isPartOfStaticBatch ||
                     patch.originalRenderer.sharedMaterials.Length != replacementSubmeshes)
                     throw new IOException("Unexpected renderer or static batch on " + path);
+                if (!patch.originalRenderer.enabled)
+                    throw new WallRendererDisabledException(path, patch.originalRenderer);
                 patch.original = filter.sharedMesh;
             }
 

@@ -46,7 +46,7 @@ namespace GarageDoorway
             Transform burnMesh = room ? room.Find("1") : null;
             Transform ignition = room ? room.Find("Fire" + sceneName) : null;
             PlayMakerFSM simulation = ignition ? ignition.GetPlayMaker("Simulation") : null;
-            if (!burnMesh || !simulation || !simulation.isActiveAndEnabled || !simulation.Fsm.Started)
+            if (!burnMesh || !ReFrameFsmCompatibility.IsAvailable(simulation) || !simulation.Fsm.Started)
             {
                 message = "The " + roomName + " fire controller is unavailable.";
                 return false;

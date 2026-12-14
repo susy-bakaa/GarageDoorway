@@ -69,8 +69,8 @@ namespace GarageDoorway
                 return;
             }
 
-            bool kitchenConnected = garageDoorOpen && kitchenDoorOpen.Value && kitchenDoor &&
-                kitchenDoor.isActiveAndEnabled && kitchenDoor.Fsm.Started;
+            bool kitchenConnected = garageDoorOpen && kitchenDoorOpen.Value &&
+                ReFrameFsmCompatibility.IsAvailable(kitchenDoor) && kitchenDoor.Fsm.Started;
             if (!garageDoorOpen)
                 ResetPassage();
             else if (!kitchenConnected)
