@@ -9,12 +9,14 @@ namespace GarageDoorway
     {
         private const string NoTemperature = "Unavailable";
         private const string NoTestFire = "No test fire started.";
+        private const string NoPoliceTest = "No police test started.";
 
         private SettingsText pantryTemperature;
         private SettingsText kitchenTemperature;
         private SettingsText garageTemperature;
         private SettingsDropDownList fireRoom;
         private SettingsText fireStatus;
+        private SettingsText policeStatus;
 
         private void CreateDebugSettings()
         {
@@ -25,6 +27,10 @@ namespace GarageDoorway
                 kitchenTemperature = Settings.AddText("Kitchen  " + NoTemperature);
                 garageTemperature = Settings.AddText("Garage  " + NoTemperature);
             }
+            Settings.AddText("Use a disposable save. The charge and jail time can be saved.");
+            Settings.AddButton("Start police visit now", StartPoliceTest);
+            policeStatus = Settings.AddText(NoPoliceTest);
+
             fireRoom = Settings.AddDropDownList("debugFireRoom", "Test fire room", DoorwayFireTest.Rooms, 0);
             Settings.AddButton("Start test fire", StartTestFire);
             Settings.AddText("If you save after a fire, the damage is permanent.");
@@ -46,6 +52,14 @@ namespace GarageDoorway
             if (fireRoom != null && fireRoom.GetSelectedItemIndex() != 0)
                 fireRoom.SetSelectedItemIndex(0);
             SetDebugText(fireStatus, NoTestFire);
+            SetDebugText(policeStatus, NoPoliceTest);
+        }
+
+        private void StartPoliceTest()
+        {
+            SetDebugText(policeStatus, lifetime && garagePolice != null
+                ? garagePolice.StartTest(lifetime.Building)
+                : "Load the game with the garage passage installed first.");
         }
 
         private void StartTestFire()

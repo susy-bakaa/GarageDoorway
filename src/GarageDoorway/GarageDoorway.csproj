@@ -4,7 +4,7 @@
     <LangVersion>4</LangVersion>
     <AssemblyName>GarageDoorway</AssemblyName>
     <RootNamespace>GarageDoorway</RootNamespace>
-    <Version>1.4.2</Version>
+    <Version>1.5.0</Version>
     <Authors>susy_baka</Authors>
     <Company>$(Authors)</Company>
 
@@ -21,7 +21,7 @@
 
   <ItemGroup>
     <!-- Compile against the game's Unity 5 and Mono assemblies. -->
-    <GameAssembly Include="mscorlib;System;System.Core;UnityEngine;MSCLoader;PlayMaker" />
+    <GameAssembly Include="mscorlib;System;System.Core;UnityEngine;MSCLoader;PlayMaker;Assembly-CSharp" />
     <Reference Include="@(GameAssembly)">
       <HintPath>$(GameManagedDir)/%(Identity).dll</HintPath>
       <Private>false</Private>

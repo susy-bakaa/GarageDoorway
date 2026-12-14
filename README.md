@@ -17,7 +17,7 @@ Mods/Assets/GarageDoorway/LICENSE
 
 Under Proton, add `WINEDLLOVERRIDES="winhttp=n,b" %command%` to the game’s Steam launch options. [MSCLoader Proton setup](https://github.com/piotrulos/MSCModLoader/discussions/225)
 
-Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam build `27330002`.
+Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam build `27382459`. Update the DLL and mesh packs together.
 
 See [mod compatibility](docs/compatibility.md) for tested combinations and known conflicts.
 
@@ -36,6 +36,12 @@ Permanent kitchen fire damage removes the door, pantry light and pantry switch. 
 
 To try a stock house fire, expand **Debug**, choose a room and press **Start test fire** within 75 m of the intact parents' house. Use a disposable save to test it.
 
+## Police visits in both games
+
+When police come to the parents' house, an extra officer waits outside the garage. You can still enter the garage and open either door. Crossing the outside threshold starts the same arrest sequence as the back door, even if the garage was already open.
+
+**Use a disposable save.** Within 75 m of the parents' house, choose **Debug → Start police visit now** to skip the wait for sleep. If you aren't wanted, the test adds one police evasion charge worth three days in jail. The game can save the charge and sentence. Quit without saving after testing.
+
 ## Temperature in My Winter Car
 
 - **Enable doorway heat exchange** is off by default. With the new door open, a garage more than 5°C colder than the pantry can slowly cool it. Opening the kitchen-to-pantry door lets the kitchen cool too, at a gentler rate.
@@ -46,7 +52,7 @@ Expand **Debug** for live Pantry, Kitchen and Garage temperatures and their rece
 
 ## Build from your game install
 
-Use the .NET SDK 8 or later and run these commands in a Python 3.13 environment. The baker recognizes My Winter Car Steam builds `27264526`, `27296490`, `27311178` and `27330002` and My Summer Car build `20171487`. Install MSCLoader in the game you pass to `--game` so the compiler can reference it.
+Use the .NET SDK 8 or later and run these commands in a Python 3.13 environment. The baker recognizes My Winter Car Steam builds `27264526`, `27296490`, `27311178`, `27330002` and `27382459` and My Summer Car build `20171487`. Install MSCLoader in the game you pass to `--game` so the compiler can reference it.
 
 ```sh
 python -m pip install -r tools/requirements.txt

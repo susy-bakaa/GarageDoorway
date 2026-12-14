@@ -47,6 +47,7 @@ namespace GarageDoorway
         private NativeDoorPatch door;
         private FramePatch frame;
         private BuildingLodPatch buildingLod;
+        private GaragePolicePatch garagePolice;
 
         public override void ModSetup()
         {
@@ -107,6 +108,8 @@ namespace GarageDoorway
                 Renderer[] detail = door == null ? new[] { frame.Renderer } : new[] { frame.Renderer, door.Renderer };
                 buildingLod = BuildingLodPatch.Create(lifetime.Building, IsSummerCar, walls, detail);
                 patches.Add(buildingLod);
+                garagePolice = new GaragePolicePatch();
+                patches.Add(garagePolice);
 
                 foreach (Patch patch in patches)
                     patch.Apply();
@@ -309,6 +312,7 @@ namespace GarageDoorway
             for (int i = patches.Count - 1; i >= 0; i--)
                 patches[i].Restore();
             patches.Clear();
+            garagePolice = null;
             if (frame != null)
             {
                 frame.Restore();

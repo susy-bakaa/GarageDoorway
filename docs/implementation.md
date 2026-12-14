@@ -40,6 +40,20 @@ Steam build `27311178` moved the stored object and mesh IDs. The measured transf
 
 Steam build `27330002` repacked the brick wall, garage wall and Pantry trim into changed static batches. The selected wall triangles and vertex attributes match the earlier build. The colliders, trim and Pantry fixture also match.
 
+Build `27382459` changes the brick batch's vertex channels and fingerprint. The measured wall and collision triangles still use the same cuts. The trim and WC lamp sections match the previous pack byte for byte. Use the pack baked for this build.
+
+## Police visits in both games
+
+Both games use the `Activate` FSM on `/Systems/PlayerWanted`. During play, `Idle` receives `WAKEUP` and the game checks the global `PlayerWanted` flag and the time of day. The mod leaves that schedule to the game. The stock `At home` state sets the front door flags and activates `/COPS`. The `CHECK` event calculates the warrant.
+
+On My Winter Car build `27382459`, `Check crime` can go straight to `At home` for saved charges on load. The wake-up check skips dispatch at 0, 2, 4, 20, 22 and 24. When dispatch proceeds, `Activate cops` sends the front door its close event. The separate `BackToHome` FSM deactivates the group on release.
+
+The two stock house arrest boxes measure 0.22 × 3 × 2 m each. Their world X/Z centers are (−13.587, 9.980) and (−10.434, 3.939). Neither rotated box reaches the garage opening between X −17.72 and −15.25 at Z 7.395.
+
+`GaragePolicePatch` takes the inactive group reference from the stock `At home` action. It clones `CopHome4` and the nearby `TriggerRearDoor` under that group. In My Winter Car the apartment has a second trigger with the same name. The garage door objects have different paths in the two games, but the opening is in the same place. The new box spans both leaves from Z 7.52 to 8.92, outside the closed doors. The cloned `Player` FSM retains the player tag filter and delayed event to `PlayerWanted/Activate`. Its animation targets the cloned officer's arm. The game handles the blackout, transfer to jail and sentence. No per-frame polling or garage door changes are needed.
+
+The guard follows the passage through kitchen damage. Restoring the doorway removes the guard. If the stock arrest setup fails validation, installation rolls back the passage. The typed PlayMaker actions come from the game's own `Assembly-CSharp.dll`. The package does not redistribute that assembly.
+
 ## Temperature and carbon monoxide
 
 This section applies to My Winter Car. My Summer Car loads the doorway, both lights and the fire test without creating a temperature monitor or heat exchange controller.
@@ -62,7 +76,17 @@ The **Debug** section starts collapsed. In My Winter Car its three readings come
 
 The fire test sends the stock room `Simulation` FSM its own `FIRE` event. A room must be ready to accept the event and the house must be intact. The game controls the fire's ignition, extinguishing, permanent damage and spread. The button silently ignores attempts outside 75 m of the parents’ house.
 
+**Start police visit now** requires the garage passage, a player within 75 m, an idle controller and no active visit or jail sentence. It preserves pending warrants. For a clean player it sets `PoliceEvasion` to one. A temporary local event enters `Activate cops` directly, leaving the clock alone. The button restores the event and transition lists and rolls back its charge if dispatch fails. A successful visit uses the normal game save data.
+
 ## Release handoff
+
+### Version 1.5.0
+
+The updated 1.5.0 package passed 44 isolated Unity checks per game on Summer build `20171487` and Winter build `27382459`. Both games loaded the same DLL through MSCLoader 1.4.2 build 410. Both mesh packs match the first 1.5.0 package.
+
+In each game, the Debug callback ran with time paused. A separate run set a pending charge and sent the stock `WAKEUP` event at 02:00 and 10:00. Police appeared only on the second wake. The checks moved the player across opposite sides of the garage threshold with the doors rotated open. Both runs reached the native arrest sequence. The Debug run continued through transfer to jail and verified the three-day sentence. The checks also covered the 75 m limit, repeated presses, cleanup, reapplying during a visit, the charred passage and Winter-only temperature controls.
+
+For a graphical check, start inside the house on a disposable save. Try the Debug visit with the garage doors closed and again with them already open. Look for an officer standing clear of both doors. Check the approach on foot, the arrest animation at each edge, and the original front door warrant interaction on a separate attempt.
 
 ### Version 1.4.1
 
