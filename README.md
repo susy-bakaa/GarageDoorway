@@ -21,6 +21,12 @@ Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` an
 
 See [mod compatibility](docs/compatibility.md) for tested combinations and known conflicts.
 
+### If the doorway is missing
+
+If installation fails, choose **Copy details** and paste the text into your report. It includes a diagnostic code, the versions and the reason. Include where your save loads and whether the door ever appeared. If the warning mentions the mesh pack, reinstall the DLL and both packs from the same ZIP.
+
+**Copy details** and **OK** both close the warning. Neither uploads anything. Select **Don't show again** before closing to hide future warnings until the mod, loader or game version changes. The mod still tries to install the doorway and logs any failure. When available, **Bug Report** in MSCLoader’s mod menu is a separate submission step.
+
 ## Settings
 
 - **Door opens into** defaults to **Garage**. Pick **Pantry** to reverse the swing, then return to the main menu and reload your save.
@@ -67,7 +73,7 @@ To compile only the DLL, set `MWC_GAME_DIR` or `MSC_GAME_DIR` to the respective 
 python tools/bake_assets.py --game "/path/to/My Summer Car" --output dist/Mods/Assets/GarageDoorway/GarageDoorwayMSC.bin
 ```
 
-At game load, the mod verifies the actual wall triangles and can reuse the opening when a game update only moves them to a different static batch. It logs the rebatch when it detects one. The local baker uses measured scene files to generate a new asset pack. See [the implementation notes](docs/implementation.md) for how to check a new build.
+At game load, the mod can reuse the opening after static batch changes, different vertex colors or UVs, and small position changes. If the full fingerprint changes, each wall triangle must still match within 1 mm per corner. The local baker uses measured scene files to generate a new asset pack. See [the implementation notes](docs/implementation.md) for how to check a new build.
 
 ## License and release notes
 

@@ -4,7 +4,7 @@
     <LangVersion>4</LangVersion>
     <AssemblyName>GarageDoorway</AssemblyName>
     <RootNamespace>GarageDoorway</RootNamespace>
-    <Version>1.5.0</Version>
+    <Version>1.5.1</Version>
     <Authors>susy_baka</Authors>
     <Company>$(Authors)</Company>
 
@@ -20,8 +20,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- MSCLoader registration identity, shared by both games and all future releases. -->
+    <AssemblyAttribute Include="System.Runtime.InteropServices.GuidAttribute">
+      <_Parameter1>0e5852a3-c8c9-455f-9fa0-089c2f3d041d</_Parameter1>
+    </AssemblyAttribute>
     <!-- Compile against the game's Unity 5 and Mono assemblies. -->
-    <GameAssembly Include="mscorlib;System;System.Core;UnityEngine;MSCLoader;PlayMaker;Assembly-CSharp" />
+    <GameAssembly Include="mscorlib;System;System.Core;UnityEngine;UnityEngine.UI;MSCLoader;PlayMaker;Assembly-CSharp;Assembly-CSharp-firstpass" />
     <Reference Include="@(GameAssembly)">
       <HintPath>$(GameManagedDir)/%(Identity).dll</HintPath>
       <Private>false</Private>

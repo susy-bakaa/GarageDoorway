@@ -1,5 +1,21 @@
 # Mod compatibility
 
+## My Winter Car build 27382459
+
+Steam’s cached public branch record dates this update to December 14, 2026 at 16:22 Helsinki time. The previous local build was `27330002`. Reports from the night before precede this update. Their cause remains open without a game build and log from an affected player.
+
+The 1.4.2 and 1.5.0 DLLs use the same wall verifier and ReFrame handling. Their Winter packs differ. The brick subset moved from 103 to 247 and the garage subset from 17 to 11. Only the brick fingerprint changed. An older preserved scene (`27296490`) matched both 1.4.2 fingerprints and served as a reference because the exact `27330002` scene was unavailable. All 430 brick and 18 garage triangles had identical positions. Replacing the brick’s all-white vertex colors with a second copy of UV0 and updating the channel descriptors reproduced the new fingerprint exactly.
+
+| Isolated Winter test | Result |
+| --- | --- |
+| 1.4.2 on `27296490` with ReFrame 1.2.3 Balanced | Door applied, 13 checks passed |
+| 1.4.2 on `27382459`, alone and with ReFrame | MSCLoader loaded the DLL. Both runs stopped at the brick fingerprint before installing the door. |
+| 1.4.2 DLL with only the Winter pack replaced by 1.5.0’s, on `27382459` with ReFrame | Door applied, 13 checks passed |
+| 1.5.0 on `27382459`, alone and with ReFrame | 12 and 13 checks passed respectively |
+| 1.5.1 with a pack baked from `27296490`, on `27382459` with ReFrame | Position fallback accepted the brick wall, 14 checks passed |
+
+The mixed installation isolated the failure for testing. Install the complete 1.5.1 package for the new fallback. If only the DLL is updated, the older packs lack the original triangle positions.
+
 ## Compatibility fixes in 1.4.1
 
 **Farm Restoration Project 2.05** removes the parents’ house `LODGroup` in its `OnLoad` hook. Its **LOG Group Removal** checkbox controls a different group at the abandoned farmhouse. Garage Doorway 1.4.0 refused the opening when the parents’ group was missing. The verified replacements, door and burned-kitchen passage now work with the visibility of their house objects. The test used the supplied Farm Restoration Project archive with OASIS 1.4.2. [Farm Restoration Project](https://www.nexusmods.com/mysummercar/mods/9344)

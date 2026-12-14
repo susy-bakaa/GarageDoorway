@@ -11,7 +11,8 @@ namespace GarageDoorway
 {
     public sealed partial class DoorwayMod : Mod
     {
-        private const int VerifiedOpeningFormat = 0x32524447; // GDR2
+        private const int OpeningFormat = 0x33524447; // GDR3
+        private const int FingerprintOpeningFormat = 0x32524447; // GDR2
         private const int LegacyOpeningFormat = 0x31524447; // GDR1
         private const int OpeningMeshCount = 3;
         private const string LightSwitchesSaveKey = "lightSwitches";
@@ -44,6 +45,7 @@ namespace GarageDoorway
         private bool pantrySwitchOn;
         private bool entrywaySwitchOn;
         private DoorwayLifetime lifetime;
+        private DoorwayWarning warning;
         private NativeDoorPatch door;
         private FramePatch frame;
         private BuildingLodPatch buildingLod;
@@ -97,9 +99,11 @@ namespace GarageDoorway
                 return;
             }
 
+            bool readingOpening = true;
             try
             {
                 Renderer[] walls = ReadOpening();
+                readingOpening = false;
                 bool opensIntoPantry = swingDirection != null && swingDirection.GetSelectedItemIndex() == 1;
                 frame = FramePatch.Create(lifetime.Building, GetAssets(), opensIntoPantry);
                 if (!kitchenBurned)
@@ -133,12 +137,26 @@ namespace GarageDoorway
                     Debug.Log("[Garage Doorway] Waiting for the house wall to render again. " + exception.Message);
                 }
                 else
-                    Debug.LogWarning("[Garage Doorway] No doorway applied. " + exception.Message);
+                    ReportDoorwayFailure(readingOpening ? "GD-WALL" : "GD-SETUP", exception);
                 return;
             }
             Debug.Log(kitchenBurned
                 ? "[Garage Doorway] Applied the open passage in the burned kitchen."
                 : "[Garage Doorway] Applied the garage doorway and native swinging door.");
+        }
+
+        private void ReportDoorwayFailure(string code, Exception failure)
+        {
+            Debug.LogWarning("[Garage Doorway] No doorway applied. " + code + " " + failure);
+            try
+            {
+                if (!warning)
+                    warning = DoorwayWarning.Show(this, code, failure);
+            }
+            catch (Exception error)
+            {
+                Debug.LogWarning("[Garage Doorway] Could not show the warning. " + error.Message);
+            }
         }
 
         private Renderer[] ReadOpening()
@@ -147,18 +165,18 @@ namespace GarageDoorway
             using (BinaryReader reader = GetAssets().Open(DoorwayAsset.Opening))
             {
                 int format = reader.ReadInt32();
-                if (format != VerifiedOpeningFormat && format != LegacyOpeningFormat)
+                if (format != OpeningFormat && format != FingerprintOpeningFormat && format != LegacyOpeningFormat)
                     throw new IOException("Unknown doorway data format.");
                 if (reader.ReadInt32() != OpeningMeshCount)
                     throw new IOException("Invalid doorway target count.");
 
-                using (StaticWallScene scene = format == VerifiedOpeningFormat
+                using (StaticWallScene scene = format != LegacyOpeningFormat
                     ? new StaticWallScene(Path.Combine(Application.dataPath, "level2"))
                     : null)
                 {
                     for (int i = 0; i < OpeningMeshCount; i++)
                     {
-                        MeshPatch mesh = MeshPatch.Read(reader, scene);
+                        MeshPatch mesh = MeshPatch.Read(reader, scene, format == OpeningFormat);
                         patches.Add(mesh);
                         if (mesh.Renderer)
                             walls.Add(mesh.Renderer);
@@ -332,6 +350,9 @@ namespace GarageDoorway
 
         private void Restore()
         {
+            if (warning)
+                warning.Close();
+            warning = null;
             if (lifetime)
             {
                 lifetime.gameObject.SetActive(false);

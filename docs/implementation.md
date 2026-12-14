@@ -6,7 +6,7 @@ Garage Doorway uses one DLL for both games. Its MSCLoader ID is `GarageDoorway`,
 
 The release ZIP has `GarageDoorway.dll` at its root alongside `Assets/GarageDoorway/`, which holds both mesh packs and the source-code license. Extract the ZIP into either game’s `Mods` folder. The loose test build puts the same files in a `Mods` folder for merging into the game directory.
 
-`DoorwayAssets.cs` uses MSCLoader’s current game to open `GarageDoorwayMSC.bin` for My Summer Car or `GarageDoorwayMWC.bin` for My Winter Car. Each pack starts with `GWD1` and three little-endian 32-bit section lengths. The sections hold the wall and collider replacements, both wood surround variants, and the stock WC lamp mesh. The `GDR2` opening section includes fingerprints for the original wall triangles. Legacy `GDR1` data under the current My Winter Car filename uses the original combined-mesh checks. The mod obtains materials, textures and animation clips from the live scene.
+`DoorwayAssets.cs` uses MSCLoader’s current game to open `GarageDoorwayMSC.bin` for My Summer Car or `GarageDoorwayMWC.bin` for My Winter Car. Each pack starts with `GWD1` and three little-endian 32-bit section lengths. The sections hold the wall and collider replacements, both wood surround variants, and the stock WC lamp mesh. In `GDR3`, each render wall’s 32-byte fingerprint is followed by a 32-bit triangle count and three world-space float3 positions per original triangle. Older `GDR2` packs have only the fingerprint and still require an exact match. Legacy `GDR1` data uses the original combined-mesh checks. The mod obtains materials, textures and animation clips from the live scene.
 
 The games share the opening dimensions, triangle cuts, colliders, door donor, lighting circuits and fire markers. My Summer Car puts the wall renderers under `YARD/Building/MeshLOD` and the wood trim under the building’s `LOD` object. Its brick batch has a different vertex fingerprint, so the baker verifies and clips each game’s own walls. The WC fixture also has its own static batch and vertex count in My Summer Car.
 
@@ -26,7 +26,17 @@ The games share the opening dimensions, triangle cuts, colliders, door donor, li
 
 `StaticWallScene.cs` verifies the two rendered walls once during scene load. Unity keeps the stock batches unreadable through the normal mesh API, so the verifier reads the relevant serialized meshes from `level2`. It matches each live wall renderer to a unique subset using the live mesh metadata and renderer bounds. It fingerprints the referenced vertex records, including positions and shading attributes, and keeps triangle winding. The comparison tolerates rebatching, renumbered vertices and reordered triangles.
 
-The runtime check uses the installed scene and the baked wall fingerprints. A verified change to a combined mesh or subset number is logged. A wall change or a subset the mod cannot verify leaves the stock geometry in place and logs the reason. The doorway also validates the wall transforms and the stock colliders.
+On a fingerprint mismatch, `GDR3` compares the uncut triangles by position. The reader requires an uncompressed, single-stream mesh and locates the float3 position using channel zero’s offset. Each face must match one unused reference face in cyclic order with at most 1 mm of Euclidean displacement per corner. This allows color, normal, tangent and UV changes, including changes to the record stride. The replacement keeps its baked attributes and uses the live material, so a future texture or shading change may look slightly different. Successful fallback and rebatching are logged without interrupting play.
+
+An unidentifiable subset, unsupported layout, changed triangle count, reversed face or larger movement still stops the opening. The wall transform, renderer and collider checks remain in force. A failed opening records `GD-WALL` and a later setup failure records `GD-SETUP` after rollback. The log includes the exception and stack trace. The dialog offers a local copy of the diagnostic code, versions, reason and Steam build when available. ReFrame’s temporary renderer deferral skips this warning.
+
+### Warning dialog
+
+`DoorwayWarning.cs` adds a toggle to the MSCLoader message box. Both dismissal buttons honor the checkbox. The preference lives in the mod settings folder as `warning-mwc.txt` or `warning-msc.txt`. A match requires the same mod version, full loader assembly version (including its build) and Steam build ID. Standalone copies without Steam use the size and UTC modification time of `level2`. A mismatched record is discarded on the next failed install. A preference never skips the install attempt or the log.
+
+Both games use `PlayerInMenu` to release the cursor and disable the two mouse-look controls. While the dialog owns that flag, it temporarily clears only the Escape binding of `Open Menu / Get key` on `/Systems/OptionsDB` (Winter) or `/Systems/Options` (Summer). Closing, unloading or destroying the dialog releases that state. It leaves an existing menu alone. If the stock controls cannot be identified, the warning falls back to the loader's normal input behavior.
+
+The shared assembly GUID `0e5852a3-c8c9-455f-9fa0-089c2f3d041d` is set in the project file. Keep this identity and the case-sensitive mod ID `GarageDoorway` across releases. Each game has its own MSCLoader metadata registration.
 
 The companion LOD group is optional. When a mod removes the `LODGroup` from `YARD/Building`, the opening still goes through the same mesh and collider checks. Its renderers then follow the active state of their house objects without an additional LOD cutoff. See [mod compatibility](compatibility.md) for the investigated mods and the test workflow.
 
@@ -40,7 +50,7 @@ Steam build `27311178` moved the stored object and mesh IDs. The measured transf
 
 Steam build `27330002` repacked the brick wall, garage wall and Pantry trim into changed static batches. The selected wall triangles and vertex attributes match the earlier build. The colliders, trim and Pantry fixture also match.
 
-Build `27382459` changes the brick batch's vertex channels and fingerprint. The measured wall and collision triangles still use the same cuts. The trim and WC lamp sections match the previous pack byte for byte. Use the pack baked for this build.
+Build `27382459` changes the brick batch's vertex channels and fingerprint. The measured wall and collision triangles still use the same cuts. The trim and WC lamp sections match the previous pack byte for byte. See [the 1.4.2 compatibility investigation](compatibility.md#my-winter-car-build-27382459) for the comparison.
 
 ## Police visits in both games
 
@@ -79,6 +89,16 @@ The fire test sends the stock room `Simulation` FSM its own `FIRE` event. A room
 **Start police visit now** requires the garage passage, a player within 75 m, an idle controller and no active visit or jail sentence. It preserves pending warrants. For a clean player it sets `PoliceEvasion` to one. A temporary local event enters `Activate cops` directly, leaving the clock alone. The button restores the event and transition lists and rolls back its charge if dispatch fails. A successful visit uses the normal game save data.
 
 ## Release handoff
+
+### Version 1.5.1
+
+The in-place warning update passed 14 normal doorway checks per game with ReFrame. Both MSCLoader builds reported the same assembly GUID. With an incompatible wall, both games accepted Escape input without opening the pause menu and restored the cursor lock, mouse look and menu key after dismissal or teardown. Matching preferences suppressed the warning on relaunch. Tests with altered mod, loader and scene stamps brought it back. A virtual mouse also clicked the checkbox and OK in the standalone Winter reproduction after Continue.
+
+The ZIP matches the loose files. Removing the new reference data and restoring the previous format marker and length reproduced both 1.5.0 packs byte for byte. The replacement walls, collisions, frame and lamp are unchanged.
+
+Isolated Unity checks passed on Winter build `27382459` alone (13), with ReFrame 1.2.3 Balanced (14), and with ReFrame and a `GDR3` pack baked on `27296490` (14). Summer build `20171487` passed 14 checks with ReFrame 0.3.0. These runs covered opening and closing, traversal, threshold support, teardown and no compatibility popup. Moving one brick vertex by 10 mm in a disposable Winter scene produced a single `GD-WALL` dialog and preserved the original walls. Both the ReFrame run and a separate Continue load without ReFrame passed seven warning checks including clipboard contents and dismissal. The isolated profiles had no Steam connection, so the optional Steam build text still needs a Steam playthrough.
+
+The standalone verifier passed 68 checks using the three real scenes and supplied mesh metadata. Cases included reordered triangles, cyclic rotation, reversed winding, repeated faces, non-finite positions, movement inside and outside the tolerance, changed count, missing bounds and legacy fingerprints.
 
 ### Version 1.5.0
 

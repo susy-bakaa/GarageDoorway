@@ -273,6 +273,11 @@ def write_mesh(output, name, matrix, source, subset, cut_faces, collision):
     if not collision:
         output.write(struct.pack("<i", subset))
         output.write(wall_fingerprint(source, triangles))
+        # Keep the uncut world-space triangles for updates that change vertex channels.
+        if not 1 <= len(triangles) <= 4096:
+            raise ValueError(f"Unexpected reference triangle count on {name}")
+        output.write(struct.pack("<i", len(triangles)))
+        write_floats(output, world[np.asarray(triangles)])
     output.write(struct.pack("<ii", len(vertices), channel_flags))
     values = np.asarray(vertices)
     write_floats(output, values[:, :3])
@@ -434,7 +439,7 @@ def bake_scene(scene, layout, destination, trim_destination=None):
     temporary = destination.with_suffix(".tmp")
     try:
         with temporary.open("wb") as output:
-            output.write(struct.pack("<ii", 0x32524447, len(targets)))  # GDR2
+            output.write(struct.pack("<ii", 0x33524447, len(targets)))  # GDR3
             for name, object_id, component_id, combined, subset, cut_faces in targets:
                 component = scene.objects[component_id].read()
                 if combined is None:

@@ -19,6 +19,7 @@ namespace GarageDoorway
         private const string MeshTypeHash = "74-87-68-4E-77-CB-D1-97-AA-F3-89-86-4D-A1-D8-C7";
         private const int ObjectRecordSize = 24;
         private const int SubmeshRecordSize = 44;
+        private const float CornerTolerance = 0.001f; // One millimetre in world space.
         internal const int FingerprintSize = 32;
 
         private readonly BinaryReader reader;
@@ -93,13 +94,15 @@ namespace GarageDoorway
             }
         }
 
-        internal int Verify(Mesh liveMesh, Bounds liveBounds, byte[] expected, string path)
+        internal int Verify(Mesh liveMesh, Bounds liveBounds, byte[] expected, Vector3[] reference, string path)
         {
             string meshName = liveMesh.name;
             int nameLength = Encoding.UTF8.GetByteCount(meshName);
             int submeshCount = liveMesh.subMeshCount;
             int vertexCount = liveMesh.vertexCount;
-            byte[] actual = null;
+            long surfaceStart = 0;
+            long meshEnd = 0;
+            Submesh selected = new Submesh();
             int matchedIndex = -1;
 
             foreach (MeshRecord mesh in meshes)
@@ -115,7 +118,6 @@ namespace GarageDoorway
                     count > (mesh.End - reader.BaseStream.Position) / SubmeshRecordSize)
                     continue;
 
-                Submesh selected = new Submesh();
                 int selectedIndex = -1;
                 for (int i = 0; i < count; i++)
                 {
@@ -142,19 +144,21 @@ namespace GarageDoorway
 
                 if (selectedIndex >= 0)
                 {
-                    actual = ReadFingerprint(mesh.End, selected, vertexCount);
+                    surfaceStart = reader.BaseStream.Position;
+                    meshEnd = mesh.End;
                     matchedIndex = selectedIndex;
                 }
             }
 
-            if (actual == null)
+            if (matchedIndex < 0)
                 throw new IOException("Could not identify the stock static wall subset on " + path);
-            if (!actual.SequenceEqual(expected))
-                throw new IOException("Stock wall geometry changed on " + path);
+            reader.BaseStream.Position = surfaceStart;
+            VerifySurface(meshEnd, selected, vertexCount, expected, reference, path);
             return matchedIndex;
         }
 
-        private byte[] ReadFingerprint(long meshEnd, Submesh subset, int liveVertexCount)
+        private void VerifySurface(long meshEnd, Submesh subset, int liveVertexCount,
+            byte[] expected, Vector3[] reference, string path)
         {
             // Static walls have no blend shapes, bind poses or bone names.
             for (int i = 0; i < 6; i++)
@@ -193,6 +197,12 @@ namespace GarageDoorway
             int stride = vertexSize / vertexCount;
             if (stride <= 0 || vertexSize % vertexCount != 0 || vertexStart + vertexSize > meshEnd)
                 throw new IOException("Unexpected vertex data in the stock wall mesh.");
+            // Unity 5 channel zero is position. Only read an interleaved float3.
+            int positionOffset = channels[1];
+            if ((mask[0] & 1) == 0 || channels[2] != 0 || channels[3] != 3 || positionOffset + 12 > stride)
+                throw new IOException("Unsupported stock wall position channel on " + path);
+            if (reference != null && subset.IndexCount != reference.Length)
+                throw new IOException("Stock wall triangle count changed on " + path);
 
             reader.BaseStream.Position = vertexStart + (long)subset.FirstVertex * stride;
             byte[] vertices = ReadBytes(subset.VertexCount * stride);
@@ -218,7 +228,60 @@ namespace GarageDoorway
             channels.CopyTo(layout, mask.Length);
             string surface = Convert.ToBase64String(layout) + string.Concat(triangles);
             using (SHA256 hash = SHA256.Create())
-                return hash.ComputeHash(Encoding.ASCII.GetBytes(surface));
+                if (hash.ComputeHash(Encoding.ASCII.GetBytes(surface)).SequenceEqual(expected))
+                    return;
+
+            if (reference == null)
+                throw new IOException("Stock wall fingerprint changed on " + path + ". Update the mesh pack.");
+
+            // Reuse the validated indices. A different batch may supply different shading
+            // attributes even when all the triangles still fit the baked replacement.
+            reader.BaseStream.Position = indexStart + subset.IndexOffset;
+            Vector3[] actual = new Vector3[subset.IndexCount];
+            for (int i = 0; i < actual.Length; i++)
+            {
+                int offset = (reader.ReadUInt16() - subset.FirstVertex) * stride + positionOffset;
+                actual[i] = new Vector3(BitConverter.ToSingle(vertices, offset),
+                    BitConverter.ToSingle(vertices, offset + 4), BitConverter.ToSingle(vertices, offset + 8));
+            }
+            if (!MatchesTriangles(reference, actual))
+                throw new IOException("Stock wall geometry changed on " + path);
+            Debug.Log("[Garage Doorway] Wall fingerprint changed on " + path +
+                ". All triangle positions match within 1 mm. Using the baked wall.");
+        }
+
+        private static bool MatchesTriangles(Vector3[] reference, Vector3[] actual)
+        {
+            // Consume each face once, allowing reordered faces and cyclic rotations,
+            // but never accepting a reversed winding or a missing duplicate.
+            bool[] used = new bool[reference.Length / 3];
+            for (int i = 0; i < actual.Length; i += 3)
+            {
+                bool found = false;
+                for (int j = 0; j < reference.Length && !found; j += 3)
+                {
+                    if (used[j / 3])
+                        continue;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if (Near(actual[i], reference[j + k]) &&
+                            Near(actual[i + 1], reference[j + (k + 1) % 3]) &&
+                            Near(actual[i + 2], reference[j + (k + 2) % 3]))
+                        {
+                            used[j / 3] = found = true;
+                            break;
+                        }
+                    }
+                }
+                if (!found)
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool Near(Vector3 a, Vector3 b)
+        {
+            return (a - b).sqrMagnitude <= CornerTolerance * CornerTolerance;
         }
 
         private string ReadCorner(byte[] vertices, string[] corners, int firstVertex, int stride)

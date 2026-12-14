@@ -28,7 +28,7 @@ namespace GarageDoorway
 
         public Renderer Renderer { get; private set; }
 
-        public static MeshPatch Read(BinaryReader reader, StaticWallScene scene)
+        public static MeshPatch Read(BinaryReader reader, StaticWallScene scene, bool hasReferenceTriangles)
         {
             string path = reader.ReadString();
             string meshName = reader.ReadString();
@@ -77,7 +77,15 @@ namespace GarageDoorway
                 byte[] fingerprint = reader.ReadBytes(StaticWallScene.FingerprintSize);
                 if (bakedSubset < 0 || fingerprint.Length != StaticWallScene.FingerprintSize)
                     throw new IOException("Missing stock wall fingerprint on " + path);
-                int subset = scene.Verify(patch.original, patch.originalRenderer.bounds, fingerprint, path);
+                Vector3[] reference = null;
+                if (hasReferenceTriangles)
+                {
+                    int triangleCount = reader.ReadInt32();
+                    if (triangleCount < 1 || triangleCount > 4096)
+                        throw new IOException("Invalid stock wall triangle count on " + path);
+                    reference = ReadVector3s(reader, triangleCount * 3);
+                }
+                int subset = scene.Verify(patch.original, patch.originalRenderer.bounds, fingerprint, reference, path);
                 if (!sameMesh || subset != bakedSubset)
                     Debug.Log("[Garage Doorway] Static batch changed on " + path +
                         ". The wall triangles match the baked opening.");
