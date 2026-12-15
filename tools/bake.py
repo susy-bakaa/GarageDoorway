@@ -94,6 +94,17 @@ SCENE_LAYOUTS = {
         pantry_trim=(103839, 3, 0),
         wc_fixture=30322,
     ),
+    # Steam build 27412539
+    "2bf44ba1050ec0bb09bb4ae5e7989c3cd415e82925c06f6be20c500f8dcbed1a": SceneLayout(
+        shared_assets_hash="02e26eba30960b3c7aeb6ecf9b746b9c7c90eba560a2963bddab206de84d3111",
+        brick_wall=(4276, 92936, 14, 61),
+        garage_wall=(31833, 100321, 11, 17),
+        wall_collider=(1521, 115313),
+        backing_box=8988,
+        pantry_trim=(103843, 14, 104),
+        wc_fixture=30326,
+        wc_subset=97,
+    ),
 }
 
 FLOOR = -0.57382

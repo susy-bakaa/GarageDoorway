@@ -17,9 +17,13 @@ Mods/Assets/GarageDoorway/LICENSE
 
 Under Proton, add `WINEDLLOVERRIDES="winhttp=n,b" %command%` to the game’s Steam launch options. [MSCLoader Proton setup](https://github.com/piotrulos/MSCModLoader/discussions/225)
 
-Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam build `27382459`. Update the DLL and mesh packs together.
+Tested with MSCLoader 1.4.2 build 410 on My Summer Car Steam build `20171487` and My Winter Car Steam builds `27382459` and `27412539`. Update the DLL and mesh packs together.
 
 See [mod compatibility](docs/compatibility.md) for tested combinations and known conflicts.
+
+### Updating through MSCLoader
+
+At the main menu, open MSCLoader’s **Main Settings** and select **Check For Mods Updates** to refresh the list immediately. Accept the update or select Garage Doorway in **Updates** to download it separately. Restart the game after the download finishes.
 
 ### If the doorway is missing
 
@@ -58,7 +62,7 @@ Expand **Debug** for live Pantry, Kitchen and Garage temperatures and their rece
 
 ## Build from your game install
 
-Use the .NET SDK 8 or later and run these commands in a Python 3.13 environment. The baker recognizes My Winter Car Steam builds `27264526`, `27296490`, `27311178`, `27330002` and `27382459` and My Summer Car build `20171487`. Install MSCLoader in the game you pass to `--game` so the compiler can reference it.
+Use the .NET SDK 8 or later and run these commands in a Python 3.13 environment. The baker recognizes My Winter Car Steam builds `27264526`, `27296490`, `27311178`, `27330002`, `27382459` and `27412539` and My Summer Car build `20171487`. Install MSCLoader in the game you pass to `--game` so the compiler can reference it.
 
 ```sh
 python -m pip install -r tools/requirements.txt
@@ -73,7 +77,7 @@ To compile only the DLL, set `MWC_GAME_DIR` or `MSC_GAME_DIR` to the respective 
 python tools/bake_assets.py --game "/path/to/My Summer Car" --output dist/Mods/Assets/GarageDoorway/GarageDoorwayMSC.bin
 ```
 
-At game load, the mod can reuse the opening after static batch changes, different vertex colors or UVs, and small position changes. If the full fingerprint changes, each wall triangle must still match within 1 mm per corner. The local baker uses measured scene files to generate a new asset pack. See [the implementation notes](docs/implementation.md) for how to check a new build.
+At game load, the mod can reuse the opening after mesh renames, static batch changes, different vertex colors or UVs, and small position changes. If the full fingerprint changes, each wall triangle must still match within 1 mm per corner. The local baker uses measured scene files to generate a new asset pack. See [the implementation notes](docs/implementation.md) for how to check a new build.
 
 ## License and release notes
 

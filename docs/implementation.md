@@ -24,7 +24,7 @@ The games share the opening dimensions, triangle cuts, colliders, door donor, li
 
 ### Porting to a game update
 
-`StaticWallScene.cs` verifies the two rendered walls once during scene load. Unity keeps the stock batches unreadable through the normal mesh API, so the verifier reads the relevant serialized meshes from `level2`. It matches each live wall renderer to a unique subset using the live mesh metadata and renderer bounds. It fingerprints the referenced vertex records, including positions and shading attributes, and keeps triangle winding. The comparison tolerates rebatching, renumbered vertices and reordered triangles.
+`StaticWallScene.cs` verifies the two rendered walls once during scene load. Unity keeps the stock batches unreadable through the normal mesh API, so the verifier reads the relevant serialized meshes from `level2`. It first looks for a unique subset using the live mesh name, submesh count and renderer bounds. If that lookup finds nothing, it retries without the name and requires a unique match on the live vertex and submesh counts and renderer bounds. Both the center and extents must agree within 1 mm. An ambiguous lookup or a failed surface check stops installation. The retry never renames a live mesh. The log records the live metadata and candidate counts for a failed lookup. It fingerprints the referenced vertex records, including positions and shading attributes, and keeps triangle winding. The comparison tolerates rebatching, renumbered vertices and reordered triangles.
 
 On a fingerprint mismatch, `GDR3` compares the uncut triangles by position. The reader requires an uncompressed, single-stream mesh and locates the float3 position using channel zero’s offset. Each face must match one unused reference face in cyclic order with at most 1 mm of Euclidean displacement per corner. This allows color, normal, tangent and UV changes, including changes to the record stride. The replacement keeps its baked attributes and uses the live material, so a future texture or shading change may look slightly different. Successful fallback and rebatching are logged without interrupting play.
 
@@ -89,6 +89,14 @@ The fire test sends the stock room `Simulation` FSM its own `FIRE` event. A room
 **Start police visit now** requires the garage passage, a player within 75 m, an idle controller and no active visit or jail sentence. It preserves pending warrants. For a clean player it sets `PoliceEvasion` to one. A temporary local event enters `Activate cops` directly, leaving the clock alone. The button restores the event and transition lists and rolls back its charge if dispatch fails. A successful visit uses the normal game save data.
 
 ## Release handoff
+
+### Version 1.5.2
+
+The isolated probe read both wall filters’ `mesh` properties before PostLoad. Winter `27412539` with ReFrame 1.2.3 Balanced and Summer `20171487` with ReFrame 0.3.0 each passed 14 checks after both batches changed names. Winter also used the position fallback. With stock names, Winter alone passed 13 checks and Summer with ReFrame passed 14. These checks cover installation, native use, closed collision, traversal in both directions, floor support and teardown.
+
+Winter `27382459` passed 14 checks with both names changed by the probe. Moving one brick corner 10 mm on a disposable copy of that scene still raised GD-WALL after the rename, passing seven warning checks. The standalone scene reader passed 144 checks across four scenes, including duplicate bounds and mismatched counts. The reported intermediate Winter build `27407336` was unavailable.
+
+The baker also recognizes `27412539`. Its collision, trim and fixture data match the previous Winter pack. A separate bake on this newer build passed 14 checks with renamed batches. The staged 1.5.2 ZIP uses the `27382459` Winter bake to preserve both 1.5.1 packs byte for byte.
 
 ### Version 1.5.1
 

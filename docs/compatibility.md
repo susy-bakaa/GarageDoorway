@@ -1,5 +1,15 @@
 # Mod compatibility
 
+## Wall mesh names in 1.5.2
+
+In both games, another mod can read Unity’s `MeshFilter.mesh` before Garage Doorway loads. In isolated runs this changed the live batch name to the wall object's name. With 1.5.1 the brick wall lookup then failed before checking triangle positions. A name change alone reproduced the same error. Restoring just the name let the doorway load. ReFrame 1.2.3 was present in the original Winter report. The issue also reproduced without it. The player’s specific trigger on build `27407336` remains unknown.
+
+Version 1.5.2 can match a renamed batch by its vertex count, submesh count and unique wall bounds. A successful retry logs `Verified renamed wall batch`. If a wall still fails, include the lines beginning with `[Garage Doorway]` in the game log together with the popup details.
+
+### My Winter Car build 27412539
+
+Compared with `27382459`, the brick subset moved from 247 to 61 and the garage subset from 11 to 17. The brick batch has white vertex colors in place of its duplicate UV channel. All 430 brick and 18 garage triangles match exactly, as do the collision mesh, backing box and wall transforms. The 1.5.1 position fallback already accepts this update with stock mesh names. The 1.5.2 ZIP retains both 1.5.1 packs.
+
 ## My Winter Car build 27382459
 
 Steam’s cached public branch record dates this update to December 14, 2026 at 16:22 Helsinki time. The previous local build was `27330002`. Reports from the night before precede this update. Their cause remains open without a game build and log from an affected player.

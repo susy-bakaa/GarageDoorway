@@ -96,29 +96,51 @@ namespace GarageDoorway
 
         internal int Verify(Mesh liveMesh, Bounds liveBounds, byte[] expected, Vector3[] reference, string path)
         {
+            // Reading MeshFilter.mesh can rename a static batch without changing its surface.
+            // Only retry a missing lookup. Ambiguity and failed surface checks remain fatal.
+            Submesh selected;
+            bool renamed = !FindSubset(liveMesh, liveBounds, path, true, out selected);
+            if (renamed && !FindSubset(liveMesh, liveBounds, path, false, out selected))
+                throw new IOException("Could not identify the stock static wall subset on " + path +
+                    " by batch counts and renderer bounds.");
+
+            reader.BaseStream.Position = selected.SurfaceStart;
+            VerifySurface(selected.MeshEnd, selected, liveMesh.vertexCount, expected, reference, path);
+            if (renamed)
+                Debug.Log("[Garage Doorway] Verified renamed wall batch on " + path +
+                    " at subset " + selected.Index + ".");
+            return selected.Index;
+        }
+
+        private bool FindSubset(Mesh liveMesh, Bounds liveBounds, string path, bool requireName,
+            out Submesh selected)
+        {
             string meshName = liveMesh.name;
             int nameLength = Encoding.UTF8.GetByteCount(meshName);
             int submeshCount = liveMesh.subMeshCount;
             int vertexCount = liveMesh.vertexCount;
-            long surfaceStart = 0;
-            long meshEnd = 0;
-            Submesh selected = new Submesh();
-            int matchedIndex = -1;
-
+            selected = new Submesh { Index = -1 };
+            int matchingBatches = 0;
+            int matchingBounds = 0;
             foreach (MeshRecord mesh in meshes)
             {
                 reader.BaseStream.Position = mesh.Offset;
-                if (reader.ReadInt32() != nameLength || reader.BaseStream.Position + nameLength > mesh.End ||
-                    Encoding.UTF8.GetString(ReadBytes(nameLength)) != meshName)
+                int length = reader.ReadInt32();
+                long countOffset = Align4(reader.BaseStream.Position + length);
+                if (length < 0 || countOffset + 4 > mesh.End)
+                    continue;
+                if (requireName && (length != nameLength ||
+                    Encoding.UTF8.GetString(ReadBytes(length)) != meshName))
                     continue;
 
-                reader.BaseStream.Position = Align4(reader.BaseStream.Position);
+                reader.BaseStream.Position = countOffset;
                 int count = reader.ReadInt32();
                 if (count != submeshCount || count <= 0 ||
                     count > (mesh.End - reader.BaseStream.Position) / SubmeshRecordSize)
                     continue;
 
-                int selectedIndex = -1;
+                matchingBatches++;
+                long surfaceStart = reader.BaseStream.Position + (long)count * SubmeshRecordSize;
                 for (int i = 0; i < count; i++)
                 {
                     Submesh subset = new Submesh
@@ -136,29 +158,38 @@ namespace GarageDoorway
                     if (!((center - liveBounds.center).sqrMagnitude <= 0.000001f &&
                         (extents - liveBounds.extents).sqrMagnitude <= 0.000001f))
                         continue;
-                    if (selectedIndex >= 0 || matchedIndex >= 0)
+                    matchingBounds++;
+                    if (!requireName)
+                    {
+                        // Different batches can have the same number of submeshes.
+                        long next = reader.BaseStream.Position;
+                        reader.BaseStream.Position = surfaceStart;
+                        long indexStart;
+                        byte[] mask;
+                        int vertices = ReadSurfaceHeader(mesh.End, subset, out indexStart, out mask);
+                        reader.BaseStream.Position = next;
+                        if (vertices != vertexCount)
+                            continue;
+                    }
+                    if (selected.Index >= 0)
                         throw new IOException("Ambiguous static wall bounds on " + path);
                     selected = subset;
-                    selectedIndex = i;
-                }
-
-                if (selectedIndex >= 0)
-                {
-                    surfaceStart = reader.BaseStream.Position;
-                    meshEnd = mesh.End;
-                    matchedIndex = selectedIndex;
+                    selected.Index = i;
+                    selected.SurfaceStart = surfaceStart;
+                    selected.MeshEnd = mesh.End;
                 }
             }
 
-            if (matchedIndex < 0)
-                throw new IOException("Could not identify the stock static wall subset on " + path);
-            reader.BaseStream.Position = surfaceStart;
-            VerifySurface(meshEnd, selected, vertexCount, expected, reference, path);
-            return matchedIndex;
+            if (selected.Index < 0)
+                Debug.Log("[Garage Doorway] No " + (requireName ? "named" : "name-independent") +
+                    " wall match on " + path + ". Live mesh '" + meshName + "', vertices=" + vertexCount +
+                    ", submeshes=" + submeshCount + ", center=" + liveBounds.center.ToString("F6") +
+                    ", extents=" + liveBounds.extents.ToString("F6") + ", candidate batches=" +
+                    matchingBatches + ", matching bounds=" + matchingBounds + ".");
+            return selected.Index >= 0;
         }
 
-        private void VerifySurface(long meshEnd, Submesh subset, int liveVertexCount,
-            byte[] expected, Vector3[] reference, string path)
+        private int ReadSurfaceHeader(long meshEnd, Submesh subset, out long indexStart, out byte[] mask)
         {
             // Static walls have no blend shapes, bind poses or bone names.
             for (int i = 0; i < 6; i++)
@@ -170,7 +201,7 @@ namespace GarageDoorway
             ReadBytes(3); // Readability and vertex/index retention flags.
 
             int indexSize = reader.ReadInt32();
-            long indexStart = reader.BaseStream.Position;
+            indexStart = reader.BaseStream.Position;
             if (subset.Topology != 0 || subset.IndexCount < 3 || subset.IndexCount % 3 != 0 ||
                 subset.IndexOffset < 0 || subset.IndexOffset % 2 != 0 || indexSize < subset.IndexOffset ||
                 subset.IndexCount > (indexSize - subset.IndexOffset) / 2 || indexStart + indexSize > meshEnd)
@@ -180,8 +211,16 @@ namespace GarageDoorway
             if (reader.ReadInt32() != 0) // The legacy skin array.
                 throw new IOException("Unexpected skin weights in the stock wall mesh.");
 
-            byte[] mask = ReadBytes(4);
-            int vertexCount = reader.ReadInt32();
+            mask = ReadBytes(4);
+            return reader.ReadInt32();
+        }
+
+        private void VerifySurface(long meshEnd, Submesh subset, int liveVertexCount,
+            byte[] expected, Vector3[] reference, string path)
+        {
+            long indexStart;
+            byte[] mask;
+            int vertexCount = ReadSurfaceHeader(meshEnd, subset, out indexStart, out mask);
             int channelCount = reader.ReadInt32();
             if (vertexCount != liveVertexCount || vertexCount <= 0 || vertexCount > 65535 ||
                 channelCount <= 0 || channelCount > 16 || subset.FirstVertex < 0 ||
@@ -331,6 +370,9 @@ namespace GarageDoorway
 
         private struct Submesh
         {
+            internal int Index;
+            internal long SurfaceStart;
+            internal long MeshEnd;
             internal int IndexOffset;
             internal int IndexCount;
             internal int Topology;
